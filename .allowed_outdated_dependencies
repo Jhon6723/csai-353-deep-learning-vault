@@ -1,0 +1,5 @@
+cuda-bindings
+cuda-toolkit
+mpmath
+nvidia-*
+sympy
