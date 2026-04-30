@@ -4,7 +4,7 @@ The required _Python_ version for this project is _3.12.x._
 
 ## About me
 
-My name is _Jhon Rivera_ and I'm currently studying at Jala University. 
+My name is _Jhon Rivera_ and I'm currently studying at Jala University.
 
 I'm a full stack developer focused on backend development.
 
