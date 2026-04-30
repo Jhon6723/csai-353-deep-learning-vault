@@ -3,7 +3,7 @@
 
 #mainTitle(
   title: "CSAI-353-Vault",
-  subtitle: "Jane Doe <jane.doe@example.com>",
+  subtitle: "Jhon Rivera <jhon.rivera@jala.university>",
   content: [
     #v(160pt)
     #contentBox(

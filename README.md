@@ -4,11 +4,9 @@ The required _Python_ version for this project is _3.12.x._
 
 ## About me
 
-My name is _Santiago Komadina_ and I've been working at Jala Soft & Jala University for the past couple years. I am one of the original members of the **Generative AI** team in _Jala R&D_.
+My name is _Jhon Rivera_ and I'm currently studying at Jala University. 
 
-I've been specialized in NLP and GEN AI.
-
-Starting this year, I am also a professor at _Jala University_ teaching deep learning and generative AI.
+I'm a full stack developer focused on backend development.
 
 ## Setup environment
 
