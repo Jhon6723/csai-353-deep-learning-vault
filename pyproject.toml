@@ -25,7 +25,20 @@ dependencies = [
   "torchtext==0.18.0",
   "torchvision==0.26.0",
   "seaborn==0.13.2",
-  "sympy==1.14.0"
+  "sympy==1.14.0",
+  # Phase 1 — Albion Online Agent
+  "fastapi>=0.115.0",
+  "uvicorn[standard]>=0.34.0",
+  "langchain>=0.3.0",
+  "langchain-community>=0.3.0",
+  "langchain-openai>=0.3.0",
+  "langchain-chroma>=0.2.0",
+  "chromadb>=0.6.0",
+  "httpx>=0.28.0",
+  "nemoguardrails>=0.10.0",
+  "openai>=1.0.0",
+  "pydantic>=2.0.0",
+  "langdetect>=1.0.9"
 ]
 
 [project.scripts]
@@ -34,3 +47,4 @@ csai-353-vault = "app.main:main"
 [tool.mypy]
 python_version = "3.12"
 strict = true
+ignore_missing_imports = true
