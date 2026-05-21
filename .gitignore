@@ -221,4 +221,9 @@ poetry.toml
 # LSP config files
 pyrightconfig.json
 
+.github/
+
 # End of https://www.toptal.com/developers/gitignore/api/macos,linux,python
+
+# Project-specific
+src/data/vector_store/
