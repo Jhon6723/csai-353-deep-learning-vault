@@ -235,15 +235,37 @@
   ],
 )
 
-#layoutC(
-  title: "Conclusions",
-  content: [
-    #set text(size: 21pt)
-    - *RAG is effective* for narrow domains: combining static wiki knowledge with live API data produces accurate, contextual answers without fine-tuning.
-    - *Guardrails are essential* for domain alignment: deterministic keyword filters handle ~95% of attacks with zero LLM cost; NeMo covers semantic edge cases.
-    - *Clean Architecture pays off*: separating api, core, guardrails, and infrastructure layers made the codebase easy to test, extend, and document.
-    - *OpenAI embeddings vs local models*: migrating from `all-MiniLM-L6-v2` to `text-embedding-3-small` eliminated the 530MB torch dependency from the Docker image, reducing it from ~3.9GB to ~1GB.
-    - *Docker deployment*: containerization ensures reproducible, dependency-free deployment. Named volumes persist the vector store across container restarts.
+#layoutATwoCols(
+  contentLeft: [
+    #text(size: 24pt, weight: "bold", fill: rgb("#1a1a6e"))[Issue Board]
+    #v(6pt)
+    #align(center)[
+      #image("images/gitlab-issue-board.png", width: 100%)
+    ]
+  ],
+  contentRight: [
+    #text(size: 24pt, weight: "bold", fill: rgb("#1a1a6e"))[Milestones + Labels]
+    #v(6pt)
+    #align(center)[
+      #image("images/gitlab-milestones.png", width: 100%)
+    ]
+  ],
+)
+
+#layoutATwoCols(
+  contentLeft: [
+    #text(size: 24pt, weight: "bold", fill: rgb("#1a1a6e"))[Burndown / Burn-up]
+    #v(6pt)
+    #align(center)[
+      #image("images/gitlab-burndown.png", width: 100%)
+    ]
+  ],
+  contentRight: [
+    #text(size: 24pt, weight: "bold", fill: rgb("#1a1a6e"))[Commit History]
+    #v(6pt)
+    #align(center)[
+      #image("images/git-commit-history.png", width: 100%)
+    ]
   ],
 )
 
