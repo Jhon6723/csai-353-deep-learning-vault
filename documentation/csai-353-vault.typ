@@ -281,3 +281,25 @@
     - *Wiki expansion*: add more domain documents (PvP builds, guild management, black market strategies) to improve RAG recall.
   ],
 )
+
+#layoutC(
+  title: "Repository",
+  content: [
+    #v(20pt)
+    #align(center)[
+      #text(size: 22pt)[GitLab Project]
+      #v(12pt)
+      #text(size: 18pt, fill: rgb("#2980b9"))[
+        #link("https://gitlab.com/jala-university1/cohort-3/ES.CSAI-353.GA.T1.26.M3/SA/jhon-rivera/csds-353-deep-learning-vault/-/merge_requests/4")[
+          gitlab.com/jala-university1/.../jhon-rivera/csds-353-deep-learning-vault
+        ]
+      ]
+      #v(24pt)
+      #text(size: 20pt)[*Jhon Rivera*]
+      #v(4pt)
+      #text(size: 17pt, fill: rgb("#555555"))[jhon.rivera\@jala.university]
+      #v(24pt)
+      #text(size: 18pt, fill: rgb("#555555"))[CSAI-353 Deep Learning & Generative AI — Mid-Term Capstone]
+    ]
+  ],
+)
