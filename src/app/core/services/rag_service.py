@@ -10,6 +10,7 @@ Orchestrates the full answer pipeline:
 
 import os
 
+from pydantic import SecretStr
 from langchain_openai import ChatOpenAI
 from langchain_core.prompts import ChatPromptTemplate
 from langchain_core.documents import Document
@@ -146,7 +147,7 @@ async def run_rag_chain(request: QueryRequest) -> AgentResponse:
     llm = ChatOpenAI(
         model=LLM_MODEL,
         temperature=LLM_TEMPERATURE,
-        api_key=os.environ["OPENAI_API_KEY"],
+        api_key=SecretStr(os.environ["OPENAI_API_KEY"]),
     )
 
     messages = _RAG_PROMPT.format_messages(
@@ -155,7 +156,7 @@ async def run_rag_chain(request: QueryRequest) -> AgentResponse:
         market_context=market_context,
     )
     response = await llm.ainvoke(messages)
-    answer: str = response.content
+    answer: str = str(response.content)
 
     return AgentResponse(
         answer=answer,
