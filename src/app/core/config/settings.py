@@ -19,9 +19,9 @@ ALBION_DATA_API_TIMEOUT_SECONDS = 10
 
 # --- Model / vector store config ---
 CHROMA_COLLECTION_NAME = "albion_knowledge"
-EMBEDDING_MODEL = "all-MiniLM-L6-v2"
+EMBEDDING_MODEL = "text-embedding-3-small"
 API_URL = os.getenv("API_URL", "http://localhost:8000")
-LLM_MODEL = "gpt-3.5-turbo"
+LLM_MODEL = "gpt-4o-mini"
 LLM_TEMPERATURE = 0.2
 MAX_RETRIEVED_DOCS = 4
 

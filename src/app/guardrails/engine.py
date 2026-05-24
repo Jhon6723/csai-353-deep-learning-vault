@@ -1,3 +1,17 @@
+"""Guardrails engine.
+
+Implements a two-layer query safety system:
+
+1. Deterministic fast-path — keyword and pattern matching run before any LLM
+   call. Checks are applied to three normalized forms of the query to defeat
+   common obfuscation techniques (unicode lookalikes, spaced-out text, etc.).
+   Blocks: off-topic, injection/jailbreak, programming requests, evasion
+   framing, RMT, non-English queries, and unicode obfuscation.
+
+2. NeMo Guardrails — Colang-based domain rules applied after the deterministic
+   checks. Provides a final semantic safety net for edge cases.
+"""
+
 import re
 import unicodedata
 
@@ -92,6 +106,11 @@ _ARITHMETIC_WORD_RE = re.compile(ARITHMETIC_WORD_PATTERN, re.IGNORECASE)
 
 
 def _get_rails() -> LLMRails:
+    """Return the singleton NeMo Guardrails LLMRails instance.
+
+    Initializes from the Colang config on first call and reuses the instance
+    on subsequent calls to avoid repeated loading overhead.
+    """
     global _rails
 
     if _rails is not None:
@@ -103,6 +122,13 @@ def _get_rails() -> LLMRails:
 
 
 async def check_guardrails(query: str) -> GuardrailsResult:
+    """Run all guardrail checks on a user query.
+
+    Applies deterministic keyword filters first (fast, no LLM cost), then
+    falls back to NeMo Guardrails for semantic validation. Returns a
+    GuardrailsResult indicating whether the query is allowed, and if not,
+    the refusal message to show the user.
+    """
     # Deterministic fast-path: block disallowed queries before calling the LLM.
     # We check three normalized forms of the query to defeat obfuscation:
     #   query_lower    → standard lowercase
