@@ -1,5 +1,12 @@
+"""ChromaDB vector store infrastructure.
+
+Handles creation, persistence, and retrieval of the vector store backed by
+Albion Online wiki documents. Uses a sentinel file to avoid re-indexing
+documents on every server restart.
+"""
+
 from langchain_chroma import Chroma
-from langchain_community.embeddings import HuggingFaceEmbeddings
+from langchain_openai import OpenAIEmbeddings
 from langchain_community.document_loaders import DirectoryLoader, TextLoader
 from langchain_core.documents import Document
 from langchain_text_splitters import RecursiveCharacterTextSplitter
@@ -16,11 +23,17 @@ from app.core.config.settings import (
 _vector_store: Chroma | None = None
 
 
-def _build_embeddings() -> HuggingFaceEmbeddings:
-    return HuggingFaceEmbeddings(model_name=EMBEDDING_MODEL)
+def _build_embeddings() -> OpenAIEmbeddings:
+    """Instantiate the OpenAI embedding model."""
+    return OpenAIEmbeddings(model=EMBEDDING_MODEL)
 
 
 def _load_wiki_documents() -> list[Document]:
+    """Load and chunk all Markdown wiki documents from WIKI_DOCS_DIR.
+
+    Documents are split into 500-character chunks with 50-character overlap
+    to improve retrieval relevance.
+    """
     loader = DirectoryLoader(
         str(WIKI_DOCS_DIR),
         glob="**/*.md",
@@ -34,12 +47,17 @@ def _load_wiki_documents() -> list[Document]:
 
 
 def _get_or_create_store() -> Chroma:
+    """Return the singleton Chroma vector store, creating it if necessary.
+
+    On first run, loads and indexes all wiki documents into ChromaDB and
+    writes a sentinel file so subsequent starts skip re-indexing.
+    """
     global _vector_store
 
     if _vector_store is not None:
         return _vector_store
 
-    embeddings = _build_embeddings()
+    embeddings: OpenAIEmbeddings = _build_embeddings()
     persist_path = str(VECTOR_STORE_DIR)
 
     store = Chroma(
@@ -60,5 +78,6 @@ def _get_or_create_store() -> Chroma:
 
 
 def get_retriever() -> VectorStoreRetriever:
+    """Return a retriever configured to return the top-K most relevant documents."""
     store = _get_or_create_store()
     return store.as_retriever(search_kwargs={"k": MAX_RETRIEVED_DOCS})

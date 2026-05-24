@@ -1,3 +1,11 @@
+"""Albion Online Data API client.
+
+Fetches real-time market price data from the community-run
+Albion Online Data API (https://www.albion-online-data.com/).
+Item IDs are extracted from natural-language queries using regex
+and a display-name-to-API-ID mapping.
+"""
+
 import re
 
 import httpx
@@ -15,6 +23,12 @@ _CITIES_PARAM = ",".join(ALBION_CITIES)
 
 
 def _extract_item_ids(query: str) -> list[str]:
+    """Extract Albion item API IDs from a natural-language query.
+
+    First tries to match explicit API IDs (e.g. T8_2H_AXE). If none are
+    found, falls back to tier + display name matching using ITEM_NAME_TO_API_ID.
+    Returns an empty list if no recognisable items are found.
+    """
     pattern = r"\b(T[1-8]_[A-Z0-9_]+)\b"
     found = re.findall(pattern, query.upper())
     if found:
@@ -39,6 +53,10 @@ def _extract_item_ids(query: str) -> list[str]:
 
 
 def _parse_market_entry(raw: dict[str, str | int]) -> MarketEntry | None:
+    """Parse a single raw API response dict into a MarketEntry.
+
+    Returns None if required fields are missing or have unexpected types.
+    """
     try:
         return MarketEntry(
             item_id=str(raw["item_id"]),
@@ -54,6 +72,12 @@ def _parse_market_entry(raw: dict[str, str | int]) -> MarketEntry | None:
 
 
 async def fetch_market_prices(query: str) -> list[MarketEntry]:
+    """Fetch live market prices for items mentioned in the query.
+
+    Queries all Albion cities and filters out entries where all prices are 0
+    (no active listings). Returns an empty list if no item IDs are found or
+    no listings are available.
+    """
     item_ids = _extract_item_ids(query)
     if not item_ids:
         return []

@@ -1,3 +1,13 @@
+"""RAG (Retrieval-Augmented Generation) service.
+
+Orchestrates the full answer pipeline:
+  1. Detect query type (market, build, biome, destiny board, general)
+  2. Detect game mode (PvP, PvE, Gathering, General)
+  3. Fetch live market data from the Albion Online Data API if needed
+  4. Retrieve relevant wiki documents from the ChromaDB vector store
+  5. Generate an answer using the OpenAI LLM with the retrieved context
+"""
+
 import os
 
 from langchain_openai import ChatOpenAI
@@ -40,10 +50,16 @@ _RAG_PROMPT = ChatPromptTemplate.from_messages(
 
 
 def _format_docs(docs: list[Document]) -> str:
+    """Concatenate retrieved document chunks into a single context string."""
     return "\n\n".join(doc.page_content for doc in docs)
 
 
 def _detect_query_type(query: str) -> QueryType:
+    """Classify the user query into one of the supported QueryType categories.
+
+    Mechanics/how-to questions are always classified as GENERAL to avoid
+    incorrectly triggering a live market data fetch.
+    """
     lower = query.lower()
 
     # Mechanics questions should be GENERAL, not MARKET/BUILD
@@ -77,6 +93,7 @@ def _detect_query_type(query: str) -> QueryType:
 
 
 def _detect_game_mode(query: str) -> GameMode:
+    """Detect the Albion game mode relevant to the query."""
     lower = query.lower()
     if "pvp" in lower or "gvg" in lower or "hellgate" in lower:
         return GameMode.PVP
@@ -88,6 +105,11 @@ def _detect_game_mode(query: str) -> GameMode:
 
 
 async def run_rag_chain(request: QueryRequest) -> AgentResponse:
+    """Run the full RAG pipeline for a validated query.
+
+    Fetches market data when the query is market-related, retrieves the most
+    relevant wiki documents, then calls the LLM with the combined context.
+    """
     query_type = _detect_query_type(request.query)
     game_mode = _detect_game_mode(request.query)
 
