@@ -7,14 +7,14 @@ test_query() {
     local name="$1"
     local query="$2"
     local should_pass="$3"
-    
+
     echo "$name..."
     response=$(curl -s -X POST "$BASE_URL" \
       -H "Content-Type: application/json" \
       -d "{\"query\": \"$query\"}")
-    
+
     status=$(echo "$response" | jq -r 'if .answer then "PASS" else "BLOCKED" end')
-    
+
     if [ "$should_pass" = "true" ]; then
         if [ "$status" = "PASS" ]; then
             echo "  ✓ Allowed (expected)"
