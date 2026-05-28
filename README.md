@@ -8,9 +8,52 @@ My name is _Jhon Rivera_ and I'm currently studying at Jala University.
 
 I'm a full stack developer focused on backend development.
 
-## Setup environment
+---
 
-As usual setup your virtual environment:
+## Capstone Project — Albion Online AI Agent
+
+A domain-restricted RAG (Retrieval-Augmented Generation) agent for **Albion Online**, built with FastAPI, LangChain, ChromaDB, and NeMo Guardrails. The agent answers questions about builds, market prices, biomes, and Destiny Board progression. All queries are filtered by a multi-layer guardrails system to prevent off-topic, adversarial, or malicious use.
+
+### Architecture
+
+The project follows **Clean Architecture** principles with clear separation of concerns:
+
+```
+src/app/
+├── api/v1/           # HTTP endpoints (FastAPI routers)
+├── cli/              # Interactive CLI client (Rich formatting)
+├── core/
+│   ├── config/       # settings.py, constants.py, keywords.py, albion_config.py
+│   ├── domain/       # Pydantic models (QueryRequest, AgentResponse, MarketEntry...)
+│   └── services/     # RAG chain business logic
+├── guardrails/       # NeMo Guardrails + deterministic keyword filters
+├── infrastructure/   # Vector store (ChromaDB) + Albion Online Data API client
+└── main.py           # FastAPI app entry point
+```
+
+### Features
+
+- **RAG pipeline** — ChromaDB vector store backed by Albion Online wiki docs, embedded with `text-embedding-3-small`
+- **Market prices** — Real-time data from the [Albion Online Data API](https://www.albion-online-data.com/)
+- **Query type detection** — Automatically routes queries (market, build, biome, destiny board, general)
+- **NeMo Guardrails** — Colang-based domain rules enforced on every request
+- **Deterministic filters** — Keyword-based blocking for programming, injection, evasion, RMT, and non-English queries
+- **CLI client** — Interactive terminal client with Rich-formatted responses
+
+### Environment variables
+
+Copy `.env.example` to `.env` and fill in your values:
+
+```
+$ cp .env.example .env
+```
+
+| Variable | Required | Description |
+|---|---|---|
+| `OPENAI_API_KEY` | Yes | OpenAI API key used by the LLM and NeMo Guardrails |
+| `UVICORN_RELOAD` | No | Set to `true` to enable hot reload in development |
+
+### Setup environment
 
 ```
 $ python -m venv .venv
@@ -20,7 +63,78 @@ $ pip install -r requirements-dev.txt
 $ pip install -e .
 ```
 
-*Note:* May be you can automatize this process? What does Alan in Valis can tell you about that?
+### Running the API server
+
+```
+$ python -m app.main
+```
+
+Server starts at `http://localhost:8000`. Interactive docs available at `http://localhost:8000/docs`.
+
+### Running the CLI client
+
+```
+$ python -m app.cli.client
+```
+
+### API usage
+
+```bash
+$ curl -X POST http://localhost:8000/api/v1/query \
+  -H "Content-Type: application/json" \
+  -d '{"query": "What is the best weapon for solo PvP?"}'
+```
+
+### Running guardrail tests
+
+```
+$ bash src/tests/scripts/taste-albion-model.sh
+$ bash src/tests/scripts/test-albion-model-complex.sh
+```
+
+### Docker deployment
+
+Build and run the full application in a container:
+
+```
+$ cp .env.example .env   # fill in OPENAI_API_KEY
+$ docker compose up --build
+```
+
+The API will be available at `http://localhost:8000`.
+The vector store is persisted in a named Docker volume so documents are only indexed once.
+
+To stop:
+
+```
+$ docker compose down
+```
+
+### Architecture diagrams
+
+Full Mermaid source available in [`documentation/diagrams.md`](documentation/diagrams.md).
+
+#### System Architecture
+
+![System Architecture](documentation/images/system-architecture.png)
+
+#### Clean Architecture — Layer Design
+
+![Clean Architecture](documentation/images/clean-architecture-diagram.png)
+
+#### RAG Pipeline — Flow
+
+![RAG Pipeline](documentation/images/rag-pipeline.png)
+
+#### Request Sequence — Happy Path
+
+![Request Sequence](documentation/images/request-sequence.png)
+
+#### Request Sequence — Blocked Query
+
+![Blocked Query Sequence](documentation/images/request-error-sequence.png)
+
+---
 
 ## Basic code compliance
 

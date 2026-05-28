@@ -11,21 +11,38 @@ license = {file = "LICENSE"}
 requires-python = ">=3.12"
 
 dependencies = [
+  "python-dotenv==1.2.2",
+  "rich==15.0.0",
+  # Phase 1 — Albion Online Agent
+  "fastapi>=0.115.0",
+  "uvicorn[standard]>=0.34.0",
+  "langchain>=0.3.0",
+  "langchain-community>=0.3.0",
+  "langchain-openai>=0.3.0",
+  "langchain-chroma>=0.2.0",
+  "chromadb>=0.6.0",
+  "httpx>=0.28.0",
+  "nemoguardrails>=0.10.0",
+  "openai>=1.0.0",
+  "pydantic>=2.0.0",
+  "langdetect>=1.0.9"
+]
+
+[project.optional-dependencies]
+notebooks = [
   "ipykernel==7.2.0",
   "ipympl==0.10.0",
   "matplotlib==3.10.9",
   "nltk==3.9.4",
   "numpy==2.4.4",
   "pandas==3.0.2",
-  "python-dotenv==1.2.2",
-  "rich==15.0.0",
   "sentence-transformers==5.4.1",
   "scikit-learn==1.8.0",
   "torch==2.11.0",
   "torchtext==0.18.0",
   "torchvision==0.26.0",
   "seaborn==0.13.2",
-  "sympy==1.14.0"
+  "sympy==1.14.0",
 ]
 
 [project.scripts]
@@ -34,3 +51,11 @@ csai-353-vault = "app.main:main"
 [tool.mypy]
 python_version = "3.12"
 strict = true
+ignore_missing_imports = true
+explicit_package_bases = true
+warn_unused_ignores = false
+exclude = [
+    "venv",
+    "build",
+    "dist",
+]

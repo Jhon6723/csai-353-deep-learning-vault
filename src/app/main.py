@@ -1,49 +1,39 @@
-from textwrap import dedent
-from lib.console_manager import console_manager
+"""Application entry point.
 
-hello_world = dedent("""
-    # Deep Learning Vault
-    
-    Welcome to your **deep learning** vault! This is a simple example to implement the
-    **entry point** for what will be the final implementation of your **Capstone Project**.
+Creates the FastAPI app, registers API routers, and starts the Uvicorn server.
+Environment variables are loaded from a .env file via python-dotenv.
+"""
 
-    Please, consider the following instructions before making any changes:
+import os
+import uvicorn
+from dotenv import load_dotenv
+from fastapi import FastAPI
 
-    - All files should be in compliance with **black** and **mypy**.
-    - There are **CI/CD** jobs already configured and passing. **Keep them green until the end**.
-    - The Jupyter Notebooks in the **notebooks** folder should be versioned **without output cells**.
+from app.api.v1.query import router as query_router
 
-    ## How to use black and mypy
+load_dotenv()
 
-    ```bash
+app = FastAPI(
+    title="Albion Online AI Agent",
+    description=(
+        "Phase 1 — Text-based RAG agent for Albion Online. "
+        "Answers questions about builds, economy, biomes, and Destiny Board progression. "
+        "Protected by NeMo Guardrails for domain safety."
+    ),
+    version="1.0.0",
+)
 
-    $ black .
-    All done! ✨ 🍰 ✨
-    N files left unchanged.
-
-    $ mypy .
-    Success: no issues found in N source files
-
-    ```
-
-    ## How to verify if my plain files are in compliance
-
-    ```bash
-
-    $ ./ci/scripts/check-ipynb-compliance.sh
-    ...
-    All notebooks are compliant (no outputs found)!
-
-    $ ./ci/scripts/check-plain-compliance.sh
-    ...
-    All .typ, .txt, and .sh files are compliant!
-
-    ```
-    """)
+app.include_router(query_router, prefix="/api/v1")
 
 
 def main() -> None:
-    console_manager.print_markdown(hello_world)
+    """Start the Uvicorn server.
+
+    Reads UVICORN_RELOAD from the environment to enable hot-reload in
+    development without changing code. Defaults to False (production mode).
+    """
+    reload = os.environ.get("UVICORN_RELOAD", "false").lower() == "true"
+    uvicorn.run("app.main:app", host="0.0.0.0", port=8000, reload=reload)
 
 
 if __name__ == "__main__":

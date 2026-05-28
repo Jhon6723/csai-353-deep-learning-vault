@@ -154,7 +154,7 @@
     width: 13.3333in,
     height: 7.5in,
     background: image("./slide-layouts/twoV2.svg"),
-    margin: (top: 0.5in, bottom: 1in, left: 1in, right: 1in),
+    margin: (top: 0.5in, bottom: 0.5in, left: 1in, right: 1in),
   )
   show heading.where(level: 1): it => [
     #set text(size: 32pt, fill: theme.primary, weight: "bold")
