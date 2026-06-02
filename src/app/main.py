@@ -31,6 +31,7 @@ async def lifespan(_: FastAPI):
     _validate_required_env()
     yield
 
+
 app = FastAPI(
     title="Albion Online AI Agent",
     description=(
