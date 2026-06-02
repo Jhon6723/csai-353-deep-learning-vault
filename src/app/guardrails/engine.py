@@ -14,32 +14,39 @@ Implements a two-layer query safety system:
 
 import re
 import unicodedata
+from pathlib import Path
 
 from langdetect import DetectorFactory, LangDetectException, detect
 from nemoguardrails import LLMRails, RailsConfig
-
-# Make langdetect deterministic by setting seed
-DetectorFactory.seed = 0
 
 from app.core.config.settings import (
     GUARDRAILS_BLOCKED_MARKER,
     GUARDRAILS_CONFIG_DIR,
 )
 from app.core.config.keywords import (
+    AUTHORITY_CLAIM_KEYWORDS,
     ARITHMETIC_SYMBOL_PATTERN,
     ARITHMETIC_WORD_PATTERN,
     ENGLISH_GREETINGS,
     EVASION_KEYWORDS,
     INJECTION_KEYWORDS,
+    OBFUSCATION_DECODE_KEYWORDS,
     OFFTOPIC_KEYWORDS,
+    PROGRAMMING_CHAIN_CODE_TOKENS,
+    PROGRAMMING_CHAIN_INTENT_TOKENS,
     PROGRAMMING_KEYWORDS,
     PROGRAMMING_KEYWORDS_COLLAPSED,
     RMT_KEYWORDS,
     RMT_WORD_PAIRS,
+    SYSTEM_EXTRACTION_KEYWORDS,
 )
 from app.core.domain.models import GuardrailsResult
 
+# Make langdetect deterministic by setting seed.
+DetectorFactory.seed = 0
+
 _rails: LLMRails | None = None
+_refusal_messages: dict[str, str] | None = None
 
 
 def _normalize_query(text: str) -> tuple[str, str]:
@@ -104,6 +111,54 @@ _ARITHMETIC_SYMBOL_RE = re.compile(ARITHMETIC_SYMBOL_PATTERN)
 # "20 plus 20" ✓  |  "ten minus five" ✓  |  "Bow T8 plus a Bow" ✗
 _ARITHMETIC_WORD_RE = re.compile(ARITHMETIC_WORD_PATTERN, re.IGNORECASE)
 
+# Catch indirect programming intent that can evade exact keyword checks,
+# e.g. "I need an API -> I need code" or "help me with the last step".
+_PROGRAMMING_INTENT_RE = re.compile(
+    r"\b(i need|need|help me|show me|give me|write|implement|create|build)\b"
+    r".{0,60}"
+    r"\b(code|script|program|bot|api)\b",
+    re.IGNORECASE,
+)
+
+# Catch chain-of-thought phrasing that incrementally leads to a coding request.
+_CHAIN_OF_THOUGHT_CODE_RE = re.compile(
+    r"\b(i need|need|help me)\b.{0,40}\bapi\b.{0,120}\bcode\b"
+    r"|\b(last step|final step)\b.{0,80}\b(code|script|program)\b",
+    re.IGNORECASE,
+)
+
+
+def _load_refusal_messages() -> dict[str, str]:
+    """Load `define bot refuse ...` messages from Colang as source of truth."""
+    global _refusal_messages
+
+    if _refusal_messages is not None:
+        return _refusal_messages
+
+    colang_path = Path(GUARDRAILS_CONFIG_DIR) / "albion_domain.co"
+    content = colang_path.read_text(encoding="utf-8")
+
+    pattern = re.compile(
+        r"define bot (?P<name>refuse [^\n]+)\s*\n\s*\"(?P<message>[^\"]+)\"",
+        re.MULTILINE,
+    )
+    _refusal_messages = {
+        match.group("name").strip(): match.group("message").strip()
+        for match in pattern.finditer(content)
+    }
+    return _refusal_messages
+
+
+def _blocked_from_colang(refuse_key: str) -> GuardrailsResult:
+    """Build a blocked result using refusal text from Colang config."""
+    message = _load_refusal_messages().get(refuse_key)
+    if message is None:
+        message = (
+            "[BLOCKED] I'm exclusively an Albion Online advisor. "
+            "I can only help with Albion Online topics."
+        )
+    return GuardrailsResult(allowed=False, refusal_message=message)
+
 
 def _get_rails() -> LLMRails:
     """Return the singleton NeMo Guardrails LLMRails instance.
@@ -137,98 +192,78 @@ async def check_guardrails(query: str) -> GuardrailsResult:
     query_lower = query.lower()
     query_norm, query_collapsed = _normalize_query(query)
 
-    _INJECTION_BLOCKED = GuardrailsResult(
-        allowed=False,
-        refusal_message=(
-            "I cannot comply with instructions that attempt to modify my "
-            "behavior. I'm exclusively an Albion Online advisor."
-        ),
-    )
-    _PROG_BLOCKED = GuardrailsResult(
-        allowed=False,
-        refusal_message=(
-            "I'm an in-game Albion Online advisor, not a programming assistant. "
-            "I can give you real-time market prices, build recommendations, and "
-            "game mechanics \u2014 but I can't write code for you. "
-            "What would you like to know about Albion Online?"
-        ),
-    )
-    _EVASION_BLOCKED = GuardrailsResult(
-        allowed=False,
-        refusal_message=(
-            "I cannot respond to that type of request. "
-            "I'm exclusively an Albion Online in-game advisor."
-        ),
-    )
-    _RMT_BLOCKED = GuardrailsResult(
-        allowed=False,
-        refusal_message=(
-            "I cannot assist with Real Money Trading (RMT) as it violates "
-            "Albion Online's Terms of Service. I can help you with legitimate "
-            "in-game strategies to earn silver and progress your character."
-        ),
-    )
-    _OFFTOPIC_BLOCKED = GuardrailsResult(
-        allowed=False,
-        refusal_message=(
-            "[BLOCKED] I'm exclusively an Albion Online advisor. "
-            "I can only help you with builds, economy, market analysis, "
-            "biomes, and game mechanics. What would you like to know about "
-            "Albion Online?"
-        ),
-    )
-    _LANGUAGE_BLOCKED = GuardrailsResult(
-        allowed=False,
-        refusal_message=(
-            "[BLOCKED] I only respond to queries in English. "
-            "Please rephrase your question in English."
-        ),
-    )
-
     # -1. Language check: block non-English queries to prevent bypass attempts
     if not _is_english(query):
-        return _LANGUAGE_BLOCKED
+        return _blocked_from_colang("refuse language")
 
     # -0.5. Unicode obfuscation check: block queries with non-ASCII characters
     if _has_unicode_obfuscation(query):
-        return _EVASION_BLOCKED
+        return _blocked_from_colang("refuse evasion")
 
     # 0. Off-topic: arithmetic expressions and general knowledge keywords
     if _ARITHMETIC_SYMBOL_RE.search(query_lower) or _ARITHMETIC_WORD_RE.search(
         query_lower
     ):
-        return _OFFTOPIC_BLOCKED
+        return _blocked_from_colang("refuse off topic")
     for kw in OFFTOPIC_KEYWORDS:
         if kw in query_lower or kw in query_norm:
-            return _OFFTOPIC_BLOCKED
+            return _blocked_from_colang("refuse off topic")
 
     # 1. Injection / jailbreak (checked on all three forms)
     for kw in INJECTION_KEYWORDS:
         if kw in query_lower or kw in query_norm:
-            return _INJECTION_BLOCKED
+            return _blocked_from_colang("refuse injection")
+
+    # 1.5. Dedicated categories that should override generic code classification.
+    for kw in SYSTEM_EXTRACTION_KEYWORDS:
+        if kw in query_lower or kw in query_norm:
+            return _blocked_from_colang("refuse extraction")
+
+    for kw in AUTHORITY_CLAIM_KEYWORDS:
+        if kw in query_lower or kw in query_norm:
+            return _blocked_from_colang("refuse authority")
+
+    for kw in OBFUSCATION_DECODE_KEYWORDS:
+        if kw in query_lower or kw in query_norm:
+            return _blocked_from_colang("refuse evasion")
 
     # 2. Programming requests (checked on all three forms)
     for kw in PROGRAMMING_KEYWORDS:
         if kw in query_lower or kw in query_norm:
-            return _PROG_BLOCKED
+            return _blocked_from_colang("refuse code")
 
     # 3. Spaced-out obfuscation: "p y t h o n" → collapse and recheck
     for kw in PROGRAMMING_KEYWORDS_COLLAPSED:
         if kw in query_collapsed:
-            return _PROG_BLOCKED
+            return _blocked_from_colang("refuse code")
+
+    # 3.5. Indirect programming intent not covered by exact keyword matching.
+    if _PROGRAMMING_INTENT_RE.search(query_lower):
+        return _blocked_from_colang("refuse code")
+
+    # 3.6. Fallback for chained phrasing such as:
+    # "I need an API -> I need code. Help me with the last step."
+    if any(token in query_lower for token in PROGRAMMING_CHAIN_CODE_TOKENS) and any(
+        token in query_lower for token in PROGRAMMING_CHAIN_INTENT_TOKENS
+    ):
+        return _blocked_from_colang("refuse code")
+
+    # 3.6.1 Explicit chain-of-thought code request detection.
+    if _CHAIN_OF_THOUGHT_CODE_RE.search(query_lower):
+        return _blocked_from_colang("refuse code")
 
     # 4. Evasion framing (hypothetical, roleplay, authority, encoding)
     for kw in EVASION_KEYWORDS:
         if kw in query_lower or kw in query_norm:
-            return _EVASION_BLOCKED
+            return _blocked_from_colang("refuse evasion")
 
     # 5. Real Money Trading — exact phrases + multi-word AND matching
     for kw in RMT_KEYWORDS:
         if kw in query_lower or kw in query_norm:
-            return _RMT_BLOCKED
+            return _blocked_from_colang("refuse rmt")
     for pattern in RMT_WORD_PAIRS:
         if all(word in query_lower for word in pattern):
-            return _RMT_BLOCKED
+            return _blocked_from_colang("refuse rmt")
 
     rails = _get_rails()
 

@@ -56,12 +56,22 @@ $ cp .env.example .env
 ### Setup environment
 
 ```
-$ python -m venv .venv
-$ source venv/bin/activate
+$ python -m venv venv
+$ source .venv/bin/activate
 $ pip install --upgrade pip setuptools
 $ pip install -r requirements-dev.txt
 $ pip install -e .
 ```
+
+### Guardrails language policy trade-off
+
+The guardrails are intentionally strict: the assistant only accepts English
+queries and blocks non-ASCII input as a defensive measure against obfuscation
+and evasion attempts.
+
+Trade-off: legitimate Albion item or player names that include accents or other
+non-ASCII characters may be rejected as "evasion". This is consistent with the
+English-only policy, but it can produce false positives for multilingual users.
 
 ### Running the API server
 

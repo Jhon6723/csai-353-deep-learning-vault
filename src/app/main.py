@@ -5,6 +5,8 @@ Environment variables are loaded from a .env file via python-dotenv.
 """
 
 import os
+from contextlib import asynccontextmanager
+
 import uvicorn
 from dotenv import load_dotenv
 from fastapi import FastAPI
@@ -12,6 +14,22 @@ from fastapi import FastAPI
 from app.api.v1.query import router as query_router
 
 load_dotenv()
+
+
+def _validate_required_env() -> None:
+    """Fail fast if required environment variables are missing."""
+    if not os.getenv("OPENAI_API_KEY", "").strip():
+        raise RuntimeError(
+            "Missing OPENAI_API_KEY. Copy .env.example to .env and set "
+            "OPENAI_API_KEY before starting the application."
+        )
+
+
+@asynccontextmanager
+async def lifespan(_: FastAPI):
+    """Validate required runtime configuration when the app boots."""
+    _validate_required_env()
+    yield
 
 app = FastAPI(
     title="Albion Online AI Agent",
@@ -21,6 +39,7 @@ app = FastAPI(
         "Protected by NeMo Guardrails for domain safety."
     ),
     version="1.0.0",
+    lifespan=lifespan,
 )
 
 app.include_router(query_router, prefix="/api/v1")
@@ -32,6 +51,7 @@ def main() -> None:
     Reads UVICORN_RELOAD from the environment to enable hot-reload in
     development without changing code. Defaults to False (production mode).
     """
+    _validate_required_env()
     reload = os.environ.get("UVICORN_RELOAD", "false").lower() == "true"
     uvicorn.run("app.main:app", host="0.0.0.0", port=8000, reload=reload)
 
