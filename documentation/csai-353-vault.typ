@@ -275,7 +275,7 @@
     #set text(size: 21pt)
     - *Phase 2 — Multimodal Extension*: integrate GPT-4 Vision to analyze in-game screenshots (build analysis, minimap reading, inventory inspection).
     - *Image upload endpoint*: add `POST /api/v1/analyze` to accept image files and forward them to GPT-4 Vision for in-game screenshot analysis.
-    - *Angular frontend*: build a web client in Angular that consumes both the `/api/v1/query` and `/api/v1/analyze` endpoints, replacing the CLI client with a full UI.
+    - *React frontend*: build a web client in React that consumes both the `/api/v1/query` and `/api/v1/analyze` endpoints, replacing the CLI client with a full UI.
     - *Unit testing*: add pytest coverage for guardrail logic, query type detection, and end-to-end RAG pipeline tests.
     - *Streaming responses*: implement server-sent events for real-time token streaming in the CLI and API.
     - *Wiki expansion*: add more domain documents (PvP builds, guild management, black market strategies) to improve RAG recall.

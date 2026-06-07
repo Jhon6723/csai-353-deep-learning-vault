@@ -7,7 +7,18 @@ services:
       - .env
     volumes:
       - vector_store:/app/src/data/vector_store
+    depends_on:
+      - mongodb
+    restart: unless-stopped
+
+  mongodb:
+    image: mongo:7
+    ports:
+      - "27018:27017"
+    volumes:
+      - mongodb_data:/data/db
     restart: unless-stopped
 
 volumes:
   vector_store:
+  mongodb_data:
