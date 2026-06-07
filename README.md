@@ -21,24 +21,35 @@ The project follows **Clean Architecture** principles with clear separation of c
 ```
 src/app/
 ├── api/v1/           # HTTP endpoints (FastAPI routers)
-├── cli/              # Interactive CLI client (Rich formatting)
+│   ├── query.py      # POST /query, POST /query/stream
+│   ├── sessions.py   # POST/GET /sessions, GET /sessions/{id}/messages, DELETE /sessions/{id}
+│   └── analyze.py    # POST /analyze (GPT-4o vision)
+├── cli/              # Interactive CLI client (Rich formatting, streaming-aware)
 ├── core/
 │   ├── config/       # settings.py, constants.py, keywords.py, albion_config.py
-│   ├── domain/       # Pydantic models (QueryRequest, AgentResponse, MarketEntry...)
-│   └── services/     # RAG chain business logic
+│   ├── domain/       # Pydantic models (QueryRequest, AgentResponse, VisionResponse...)
+│   └── services/     # RAG chain + vision service business logic
 ├── guardrails/       # NeMo Guardrails + deterministic keyword filters
-├── infrastructure/   # Vector store (ChromaDB) + Albion Online Data API client
+├── infrastructure/   # Vector store (ChromaDB) + Albion API client + MongoDB store
 └── main.py           # FastAPI app entry point
 ```
 
 ### Features
 
+#### Phase 1 — Text RAG Agent
 - **RAG pipeline** — ChromaDB vector store backed by Albion Online wiki docs, embedded with `text-embedding-3-small`
 - **Market prices** — Real-time data from the [Albion Online Data API](https://www.albion-online-data.com/)
 - **Query type detection** — Automatically routes queries (market, build, biome, destiny board, general)
 - **NeMo Guardrails** — Colang-based domain rules enforced on every request
 - **Deterministic filters** — Keyword-based blocking for programming, injection, evasion, RMT, and non-English queries
 - **CLI client** — Interactive terminal client with Rich-formatted responses
+
+#### Phase 2 — Streaming, Sessions & Vision
+- **Streaming responses** — `POST /api/v1/query/stream` emits SSE events (`start`, `token`, `end`, `error`) for real-time token delivery; CLI renders tokens as they arrive
+- **Chat sessions** — MongoDB-backed sessions with auto-generated titles (first 5 words of the first prompt); supports explicit creation via `POST /api/v1/sessions` or implicit creation on first message
+- **Sequential context window** — Last `CONVERSATION_WINDOW_SIZE` (default 5) turns per session are injected into the LLM prompt to maintain conversational memory
+- **Session management API** — List sessions, retrieve message history, and delete sessions for SPA sidebar integration
+- **GPT-4o Vision** — `POST /api/v1/analyze` accepts JPEG/PNG/WEBP/GIF screenshots (max 5 MB) and returns a detailed in-game analysis; question and session fields are optional and guardrail-protected
 
 ### Environment variables
 
@@ -52,6 +63,7 @@ $ cp .env.example .env
 |---|---|---|
 | `OPENAI_API_KEY` | Yes | OpenAI API key used by the LLM and NeMo Guardrails |
 | `UVICORN_RELOAD` | No | Set to `true` to enable hot reload in development |
+| `MONGODB_URI` | No | MongoDB connection URI (default: `mongodb://localhost:27018`) |
 
 ### Setup environment
 
@@ -89,10 +101,40 @@ $ python -m app.cli.client
 
 ### API usage
 
+**Text query (non-streaming):**
 ```bash
 $ curl -X POST http://localhost:8000/api/v1/query \
   -H "Content-Type: application/json" \
   -d '{"query": "What is the best weapon for solo PvP?"}'
+```
+
+**Streaming query (SSE):**
+```bash
+$ curl -X POST http://localhost:8000/api/v1/query/stream \
+  -H "Content-Type: application/json" \
+  -d '{"query": "What is the best weapon for solo PvP?", "session_id": "<uuid>"}'
+```
+
+**Create a session explicitly:**
+```bash
+$ curl -X POST http://localhost:8000/api/v1/sessions
+```
+
+**List all sessions:**
+```bash
+$ curl http://localhost:8000/api/v1/sessions
+```
+
+**Get session message history:**
+```bash
+$ curl http://localhost:8000/api/v1/sessions/<session_id>/messages
+```
+
+**Analyze a screenshot (GPT-4o Vision):**
+```bash
+$ curl -X POST http://localhost:8000/api/v1/analyze \
+  -F 'file=@screenshot.jpg;type=image/jpeg' \
+  -F 'question=What items can you see in this screenshot?'
 ```
 
 ### Running guardrail tests
@@ -104,7 +146,7 @@ $ bash src/tests/scripts/test-albion-model-complex.sh
 
 ### Docker deployment
 
-Build and run the full application in a container:
+Build and run the full application in a container (includes MongoDB):
 
 ```
 $ cp .env.example .env   # fill in OPENAI_API_KEY
@@ -113,6 +155,7 @@ $ docker compose up --build
 
 The API will be available at `http://localhost:8000`.
 The vector store is persisted in a named Docker volume so documents are only indexed once.
+MongoDB data is persisted in a named volume (`mongodb_data`).
 
 To stop:
 
