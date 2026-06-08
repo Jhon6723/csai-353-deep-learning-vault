@@ -23,8 +23,7 @@ src/app/
 ├── api/v1/           # HTTP endpoints (FastAPI routers)
 │   ├── query.py      # POST /query, POST /query/stream
 │   ├── sessions.py   # POST/GET /sessions, GET /sessions/{id}/messages, DELETE /sessions/{id}
-│   ├── analyze.py    # POST /analyze (GPT-4o vision pure)
-│   └── analyze_build.py  # POST /analyze/build (Multimodal RAG + live prices)
+│   └── analyze.py    # POST /analyze, /analyze/stream, /analyze/build, /analyze/build/stream
 ├── cli/              # Interactive CLI client (Rich formatting, streaming-aware)
 ├── core/
 │   ├── config/       # settings.py, constants.py, keywords.py, albion_config.py
@@ -52,6 +51,10 @@ src/app/
 - **Session management API** — List sessions, retrieve message history, and delete sessions for SPA sidebar integration
 - **GPT-4o Vision (pure)** — `POST /api/v1/analyze` accepts JPEG/PNG/WEBP/GIF screenshots (max 5 MB) and returns a detailed in-game analysis; question and session fields are optional and guardrail-protected
 - **Multimodal RAG — Build Analyzer** — `POST /api/v1/analyze/build` identifies equipment items from a build screenshot, fetches their real-time market prices from the Albion Online Data API, retrieves wiki context from ChromaDB, and returns an enriched analysis with live pricing
+- **Per-request configuration** — All `/query`, `/analyze`, and `/analyze/build` endpoints accept optional `temperature` (0.0–1.0) and `system_prompt` (max 4000 chars) parameters to customize LLM behavior per request; when omitted, server defaults are used
+- **Additive system prompts** — User-provided `system_prompt` values are appended to the existing domain prompt (not replaced), preserving the agent's Albion Online expertise while allowing additional instructions
+- **Guardrails on system prompts** — All custom `system_prompt` values pass through the full guardrails engine (deterministic filters + NeMo Guardrails) before being used; blocked prompts return HTTP 422
+- **Vision streaming** — `POST /api/v1/analyze/stream` and `POST /api/v1/analyze/build/stream` emit SSE events (`start`, `token`, `end`, `error`) for real-time token delivery, matching the existing `/query/stream` pattern
 
 #### Known limitations — Build Analyzer
 
@@ -152,6 +155,27 @@ $ curl -X POST http://localhost:8000/api/v1/analyze \
 $ curl -X POST http://localhost:8000/api/v1/analyze/build \
   -F 'file=@build.jpg;type=image/jpeg' \
   -F 'question=Is this build cost-efficient for solo PvP?'
+```
+
+**Streaming screenshot analysis (SSE):**
+```bash
+$ curl -X POST http://localhost:8000/api/v1/analyze/stream \
+  -F 'file=@screenshot.jpg;type=image/jpeg' \
+  -F 'question=What items can you see?'
+```
+
+**Streaming build analysis (SSE):**
+```bash
+$ curl -X POST http://localhost:8000/api/v1/analyze/build/stream \
+  -F 'file=@build.jpg;type=image/jpeg' \
+  -F 'question=Is this build viable for ZvZ?'
+```
+
+**Query with custom temperature and system prompt:**
+```bash
+$ curl -X POST http://localhost:8000/api/v1/query \
+  -H "Content-Type: application/json" \
+  -d '{"query": "Best healer build?", "temperature": 0.5, "system_prompt": "Focus on budget-friendly options under 500k silver"}'
 ```
 
 ### Running guardrail tests
