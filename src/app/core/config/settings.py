@@ -45,3 +45,11 @@ MARKET_QUERY_KEYWORDS = [
 # --- Guardrails markers ---
 GUARDRAILS_BLOCKED_MARKER = "[BLOCKED]"
 GUARDRAILS_PASS_MARKER = "[PASS]"
+
+# --- MongoDB conversation history ---
+MONGODB_URI = os.getenv("MONGODB_URI", "mongodb://localhost:27018")
+MONGODB_DATABASE = "albion_agent"
+MONGODB_TURNS_COLLECTION = "conversation_turns"
+MONGODB_SESSIONS_COLLECTION = "sessions"
+CONVERSATION_WINDOW_SIZE = 5
+DEFAULT_SESSION_TITLE = "Nueva conversacion"
