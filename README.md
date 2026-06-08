@@ -23,12 +23,13 @@ src/app/
 ├── api/v1/           # HTTP endpoints (FastAPI routers)
 │   ├── query.py      # POST /query, POST /query/stream
 │   ├── sessions.py   # POST/GET /sessions, GET /sessions/{id}/messages, DELETE /sessions/{id}
-│   └── analyze.py    # POST /analyze (GPT-4o vision)
+│   ├── analyze.py    # POST /analyze (GPT-4o vision pure)
+│   └── analyze_build.py  # POST /analyze/build (Multimodal RAG + live prices)
 ├── cli/              # Interactive CLI client (Rich formatting, streaming-aware)
 ├── core/
 │   ├── config/       # settings.py, constants.py, keywords.py, albion_config.py
 │   ├── domain/       # Pydantic models (QueryRequest, AgentResponse, VisionResponse...)
-│   └── services/     # RAG chain + vision service business logic
+│   └── services/     # RAG chain + vision service + build analysis business logic
 ├── guardrails/       # NeMo Guardrails + deterministic keyword filters
 ├── infrastructure/   # Vector store (ChromaDB) + Albion API client + MongoDB store
 └── main.py           # FastAPI app entry point
@@ -49,7 +50,16 @@ src/app/
 - **Chat sessions** — MongoDB-backed sessions with auto-generated titles (first 5 words of the first prompt); supports explicit creation via `POST /api/v1/sessions` or implicit creation on first message
 - **Sequential context window** — Last `CONVERSATION_WINDOW_SIZE` (default 5) turns per session are injected into the LLM prompt to maintain conversational memory
 - **Session management API** — List sessions, retrieve message history, and delete sessions for SPA sidebar integration
-- **GPT-4o Vision** — `POST /api/v1/analyze` accepts JPEG/PNG/WEBP/GIF screenshots (max 5 MB) and returns a detailed in-game analysis; question and session fields are optional and guardrail-protected
+- **GPT-4o Vision (pure)** — `POST /api/v1/analyze` accepts JPEG/PNG/WEBP/GIF screenshots (max 5 MB) and returns a detailed in-game analysis; question and session fields are optional and guardrail-protected
+- **Multimodal RAG — Build Analyzer** — `POST /api/v1/analyze/build` identifies equipment items from a build screenshot, fetches their real-time market prices from the Albion Online Data API, retrieves wiki context from ChromaDB, and returns an enriched analysis with live pricing
+
+#### Known limitations — Build Analyzer
+
+- **Inventory vs equipped build** — The endpoint works best with the **equipped gear screen** (character screen showing the 8 gear slots). Inventory bag screenshots produce less accurate item recognition because icons are small and lack slot context (head/chest/weapon).
+- **Enchantment levels not detected** — GPT-4o cannot reliably read the small `.1` / `.2` / `.3` enchantment indicator on item icons. All items are matched to their base tier (e.g. `T6.1 Assassin Jacket` is matched as plain `T6 Assassin Jacket`), so market prices reflect the base-tier item, not the enchanted variant.
+- **Item recognition accuracy** — Recognition depends on GPT-4o's visual understanding of small in-game icons. Items not present in `ITEM_NAME_TO_API_ID` (e.g. mounts, food, potions, bags) are silently skipped during market price lookup.
+- **Market availability** — If no active sell listings exist for a detected item across the queried cities at request time, that item will not appear in the price context. The model will note the absence.
+- **Non-Albion images** — Uploading an image with no recognisable Albion Online equipment returns `422 Unprocessable Entity` with a descriptive error message. No second LLM call or market fetch is made.
 
 ### Environment variables
 
@@ -130,11 +140,18 @@ $ curl http://localhost:8000/api/v1/sessions
 $ curl http://localhost:8000/api/v1/sessions/<session_id>/messages
 ```
 
-**Analyze a screenshot (GPT-4o Vision):**
+**Analyze a screenshot (GPT-4o Vision — pure):**
 ```bash
 $ curl -X POST http://localhost:8000/api/v1/analyze \
   -F 'file=@screenshot.jpg;type=image/jpeg' \
   -F 'question=What items can you see in this screenshot?'
+```
+
+**Analyze a build screenshot with live market prices (Multimodal RAG):**
+```bash
+$ curl -X POST http://localhost:8000/api/v1/analyze/build \
+  -F 'file=@build.jpg;type=image/jpeg' \
+  -F 'question=Is this build cost-efficient for solo PvP?'
 ```
 
 ### Running guardrail tests
