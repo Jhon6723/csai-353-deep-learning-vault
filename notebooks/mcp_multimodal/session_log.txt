@@ -1,0 +1,37 @@
+============================================================
+MCP Multimodal Client Session
+============================================================
+
+[Connected] Server initialized.
+
+RESOURCES:
+  multimodal://dataset  — Returns the list of image-text pairs in the dataset as JSON.
+
+TOOLS:
+  search_images  — Semantic image search using CLIP embeddings. Returns the top-k image IDs [...]
+  ask_about_image  — Visual Question Answering using BLIP. Given an *image_id* from the dataset [...]
+
+PROMPTS:
+  multimodal_query_template  — 
+    Generates a two-step multimodal query prompt:
+      1. Search for images related to *topic*.
+      2. Ask a follow-up VQA question about the best result.
+    
+
+[Tool] search_images(query="a dog playing outside")
+Results:
+  id=dog_1  score=0.257  caption=a photo of a dog sitting outdoors
+  id=dog_2  score=0.2498  caption=a photo of two dogs playing together
+  id=cat_2  score=0.1884  caption=a close-up photo of a cat
+
+[Tool] ask_about_image(image_id="dog_1", question="What is the dog doing?")
+  Answer: standing
+
+[Tool] ask_about_image(image_id="dog_1", question="What is the background like?")
+  Answer: blurry
+
+[Prompt] multimodal_query_template(topic="beach sunset")
+  Step 1 — call search_images(query="beach sunset") to find the most relevant image.
+Step 2 — call ask_about_image(image_id=<best_id>, question="Describe what you see in detail.").
+
+[Session complete]
