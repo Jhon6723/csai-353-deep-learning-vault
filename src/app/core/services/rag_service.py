@@ -20,11 +20,15 @@ from langchain_openai import ChatOpenAI
 from langchain_core.prompts import ChatPromptTemplate
 from langchain_core.documents import Document
 
+from fastapi import HTTPException
+
 from app.core.config.settings import (
     LLM_MODEL,
     LLM_TEMPERATURE,
     MARKET_QUERY_KEYWORDS,
+    _SYSTEM_RAG_PROMPT
 )
+from app.guardrails.engine import check_guardrails
 from app.infrastructure.vector_store import get_retriever
 from app.infrastructure.albion_api import fetch_market_prices
 from app.infrastructure.conversation_store import (
@@ -41,22 +45,10 @@ from app.core.domain.models import (
     QueryType,
 )
 
-_SYSTEM_PROMPT = (
-    "You are an expert Albion Online advisor helping new players. "
-    "Answer using the context and market data provided below. "
-    "If the wiki context does not have enough information, say so. "
-    "Always specify the game mode (PvP, PvE, or Gathering) when discussing builds. "
-    "Include Fame and resource requirements when discussing Destiny Board progression. "
-    "Never invent game data — only use what is in the context or market data.\n\n"
-    "Wiki Context:\n{context}\n\n"
-    "{market_context}"
-    "{history_context}"
-    "Always answer in English, regardless of the user's question language."
-)
 
 _RAG_PROMPT = ChatPromptTemplate.from_messages(
     [
-        ("system", _SYSTEM_PROMPT),
+        ("system", "{system_prompt}"),
         ("human", "{question}"),
     ]
 )
@@ -200,7 +192,23 @@ async def _build_rag_context(request: QueryRequest) -> _RagContext:
     prior_turns = await get_recent_turns(session.session_id)
     history_context = _format_history(prior_turns)
 
+    if request.system_prompt:
+        guardrails_result = await check_guardrails(request.system_prompt)
+        if not guardrails_result.allowed:
+            raise HTTPException(
+                status_code=422,
+                detail=guardrails_result.refusal_message
+                or "Custom system prompt rejected by domain guardrails.",
+            )
+        effective_prompt = (
+            _SYSTEM_RAG_PROMPT + "\n\n"
+            "Additional user instructions:\n" + request.system_prompt
+        )
+    else:
+        effective_prompt = _SYSTEM_RAG_PROMPT
+
     messages = _RAG_PROMPT.format_messages(
+        system_prompt=effective_prompt,
         context=context,
         question=request.query,
         market_context=market_context,
@@ -218,11 +226,13 @@ async def _build_rag_context(request: QueryRequest) -> _RagContext:
     )
 
 
-def _build_llm() -> ChatOpenAI:
+def _build_llm(
+    temperature_override: float | None = None,
+) -> ChatOpenAI:
     """Create the OpenAI chat model client used by the RAG pipeline."""
     return ChatOpenAI(
         model=LLM_MODEL,
-        temperature=LLM_TEMPERATURE,
+        temperature=temperature_override if temperature_override is not None else LLM_TEMPERATURE,
         api_key=SecretStr(os.environ["OPENAI_API_KEY"]),
     )
 
@@ -242,8 +252,8 @@ async def stream_rag_events(request: QueryRequest) -> AsyncIterator[str]:
       - error: failure details
     """
     rag = await _build_rag_context(request)
-    llm = _build_llm()
-    # _log_prompt(rag.messages, rag.session_id)
+    llm = _build_llm(request.temperature)
+    _log_prompt(rag.messages, rag.session_id)
 
     yield _sse_event(
         "start",
@@ -296,8 +306,8 @@ async def run_rag_chain(request: QueryRequest) -> AgentResponse:
     relevant wiki documents, then calls the LLM with the combined context.
     """
     rag = await _build_rag_context(request)
-    llm = _build_llm()
-    # _log_prompt(rag.messages, rag.session_id)
+    llm = _build_llm(request.temperature)
+    _log_prompt(rag.messages, rag.session_id)
     response = await llm.ainvoke(rag.messages)
     answer: str = str(response.content)
 

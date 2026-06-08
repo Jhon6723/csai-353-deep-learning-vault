@@ -47,6 +47,17 @@ class QueryRequest(BaseModel):  # type: ignore[misc]
         description="Session ID to continue an existing conversation. "
         "Omit to start a new conversation.",
     )
+    temperature: float | None = Field(
+        None,
+        ge=0.0,
+        le=1.0,
+        description="LLM temperature override (0.0–1.0). Uses server default when omitted.",
+    )
+    system_prompt: str | None = Field(
+        None,
+        max_length=4000,
+        description="Additional system prompt instructions appended to the default. Uses server default when omitted.",
+    )
 
 
 class MarketEntry(BaseModel):  # type: ignore[misc]

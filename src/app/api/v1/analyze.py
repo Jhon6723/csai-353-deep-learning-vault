@@ -10,10 +10,11 @@ Maximum file size: 5 MB.
 """
 
 from fastapi import APIRouter, Form, HTTPException, UploadFile
+from fastapi.responses import StreamingResponse
 
 from app.guardrails.engine import check_guardrails
-from app.core.services.vision_service import analyze_image
-from app.core.services.build_analysis_service import analyze_build
+from app.core.services.vision_service import analyze_image, stream_analyze_image
+from app.core.services.build_analysis_service import analyze_build, stream_analyze_build
 from app.core.domain.models import VisionResponse
 
 router = APIRouter(prefix="/analyze", tags=["Vision"])
@@ -62,12 +63,16 @@ async def analyze_screenshot(
     file: UploadFile,
     question: str | None = Form(default=None),
     session_id: str | None = Form(default=None),
+    temperature: float | None = Form(default=None, ge=0.0, le=1.0),
+    system_prompt: str | None = Form(default=None, max_length=4000),
 ) -> VisionResponse:
     """Analyze an Albion Online screenshot with GPT-4o-mini vision (pure).
 
     - **file**: image file (JPEG, PNG, WEBP or GIF, max 5 MB).
     - **question**: optional question about the screenshot.
     - **session_id**: optional session ID to continue an existing conversation.
+    - **temperature**: optional LLM temperature override (0.0–2.0).
+    - **system_prompt**: optional additional system prompt instructions.
 
     Returns a VisionResponse with the analysis and the session_id to use
     in subsequent requests.
@@ -80,6 +85,8 @@ async def analyze_screenshot(
         media_type=file.content_type,
         question=clean_question,
         session_id=session_id,
+        temperature=temperature,
+        system_prompt=system_prompt,
     )
 
 
@@ -88,6 +95,8 @@ async def analyze_build_screenshot(
     file: UploadFile,
     question: str | None = Form(default=None),
     session_id: str | None = Form(default=None),
+    temperature: float | None = Form(default=None, ge=0.0, le=1.0),
+    system_prompt: str | None = Form(default=None, max_length=4000),
 ) -> VisionResponse:
     """Analyze an Albion Online build screenshot with Multimodal RAG.
 
@@ -99,6 +108,8 @@ async def analyze_build_screenshot(
     - **file**: build screenshot (JPEG, PNG, WEBP or GIF, max 5 MB).
     - **question**: optional question about the build (e.g. cost-efficiency, PvP viability).
     - **session_id**: optional session ID to continue an existing conversation.
+    - **temperature**: optional LLM temperature override (0.0–2.0).
+    - **system_prompt**: optional additional system prompt instructions for the analysis step.
 
     Returns a VisionResponse with the analysis, wiki sources, and session_id.
     """
@@ -110,4 +121,73 @@ async def analyze_build_screenshot(
         media_type=file.content_type,
         question=clean_question,
         session_id=session_id,
+        temperature=temperature,
+        system_prompt=system_prompt,
+    )
+
+
+@router.post("/stream")  # type: ignore[misc]
+async def analyze_screenshot_stream(
+    file: UploadFile,
+    question: str | None = Form(default=None),
+    session_id: str | None = Form(default=None),
+    temperature: float | None = Form(default=None, ge=0.0, le=1.0),
+    system_prompt: str | None = Form(default=None, max_length=4000),
+) -> StreamingResponse:
+    """Stream an Albion Online screenshot analysis as SSE events.
+
+    Same as POST /analyze but streams the response token by token.
+    """
+    session_id = session_id.strip() or None if session_id is not None else None
+    image_bytes, clean_question = await _validate_upload(file, question)
+
+    return StreamingResponse(
+        stream_analyze_image(
+            image_bytes=image_bytes,
+            media_type=file.content_type,
+            question=clean_question,
+            session_id=session_id,
+            temperature=temperature,
+            system_prompt=system_prompt,
+        ),
+        media_type="text/event-stream",
+        headers={
+            "Cache-Control": "no-cache",
+            "Connection": "keep-alive",
+            "X-Accel-Buffering": "no",
+        },
+    )
+
+
+@router.post("/build/stream")  # type: ignore[misc]
+async def analyze_build_screenshot_stream(
+    file: UploadFile,
+    question: str | None = Form(default=None),
+    session_id: str | None = Form(default=None),
+    temperature: float | None = Form(default=None, ge=0.0, le=1.0),
+    system_prompt: str | None = Form(default=None, max_length=4000),
+) -> StreamingResponse:
+    """Stream a build analysis as SSE events.
+
+    Same as POST /analyze/build but streams the final analysis token by token.
+    Steps 1–2 (extraction + enrichment) complete before streaming begins.
+    """
+    session_id = session_id.strip() or None if session_id is not None else None
+    image_bytes, clean_question = await _validate_upload(file, question)
+
+    return StreamingResponse(
+        stream_analyze_build(
+            image_bytes=image_bytes,
+            media_type=file.content_type,
+            question=clean_question,
+            session_id=session_id,
+            temperature=temperature,
+            system_prompt=system_prompt,
+        ),
+        media_type="text/event-stream",
+        headers={
+            "Cache-Control": "no-cache",
+            "Connection": "keep-alive",
+            "X-Accel-Buffering": "no",
+        },
     )

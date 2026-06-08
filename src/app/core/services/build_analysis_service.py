@@ -9,9 +9,11 @@ Two-step pipeline:
 """
 
 import base64
+import json
 import logging
 import os
 import re
+from collections.abc import AsyncIterator
 
 import httpx
 from fastapi import HTTPException
@@ -26,15 +28,16 @@ from app.core.config.settings import (
     ALBION_DATA_API_PRICES_ENDPOINT,
     ALBION_DATA_API_TIMEOUT_SECONDS,
     LLM_TEMPERATURE,
+    _VISION_BUILD_MODEL,
+    _ANALYSIS_PROMPT,
 )
 from app.core.domain.models import ConversationTurn, MarketEntry, VisionResponse
+from app.guardrails.engine import check_guardrails
 from app.infrastructure.conversation_store import (
     prepare_session_for_message,
     save_turn,
 )
 from app.infrastructure.vector_store import get_retriever
-
-_VISION_MODEL = "gpt-4o"
 
 
 def _build_extraction_prompt() -> str:
@@ -51,22 +54,6 @@ def _build_extraction_prompt() -> str:
         "If you cannot match an item to the list, skip it. "
         "Return ONLY a plain comma-separated list, nothing else."
     )
-
-
-_ANALYSIS_PROMPT = (
-    "You are an expert Albion Online build advisor. "
-    "The user has shared a build screenshot. "
-    "Below you have:\n"
-    "  - The identified equipment items\n"
-    "  - Real-time market prices for those items\n"
-    "  - Relevant wiki context\n\n"
-    "Wiki Context:\n{wiki_context}\n\n"
-    "{market_context}"
-    "Identified items: {items}\n\n"
-    "Provide a detailed analysis: evaluate the build's strengths and weaknesses, "
-    "comment on the total cost based on the market prices, and suggest improvements. "
-    "Always answer in English."
-)
 
 _DEFAULT_QUESTION = "Please analyze this build screenshot and evaluate cost-efficiency."
 
@@ -172,6 +159,8 @@ async def analyze_build(
     media_type: str,
     question: str | None,
     session_id: str | None,
+    temperature: float | None = None,
+    system_prompt: str | None = None,
 ) -> VisionResponse:
     """Run Multimodal RAG build analysis on an Albion Online build screenshot.
 
@@ -194,8 +183,8 @@ async def analyze_build(
     image_url = _encode_image(image_bytes, media_type)
 
     llm = ChatOpenAI(
-        model=_VISION_MODEL,
-        temperature=LLM_TEMPERATURE,
+        model=_VISION_BUILD_MODEL,
+        temperature=temperature if temperature is not None else LLM_TEMPERATURE,
         api_key=SecretStr(os.environ["OPENAI_API_KEY"]),
     )
 
@@ -204,6 +193,11 @@ async def analyze_build(
             {"type": "text", "text": _build_extraction_prompt()},
             {"type": "image_url", "image_url": {"url": image_url, "detail": "high"}},
         ]
+    )
+    logger.info(
+        "[build_analysis] Extraction prompt sent to LLM (session_id=%s):\n%s",
+        session.session_id,
+        _build_extraction_prompt(),
     )
     extraction_response = await llm.ainvoke([extraction_message])
     extracted_items: str = str(extraction_response.content).strip()
@@ -245,12 +239,29 @@ async def analyze_build(
         items=extracted_items,
     )
 
+    if system_prompt:
+        guardrails_result = await check_guardrails(system_prompt)
+        if not guardrails_result.allowed:
+            raise HTTPException(
+                status_code=422,
+                detail=guardrails_result.refusal_message
+                or "Custom system prompt rejected by domain guardrails.",
+            )
+        analysis_text += (
+            "\n\nAdditional user instructions:\n" + system_prompt
+        )
+
     analysis_message = HumanMessage(
         content=[
             {"type": "text", "text": analysis_text},
             {"type": "image_url", "image_url": {"url": image_url, "detail": "high"}},
             {"type": "text", "text": user_question},
         ]
+    )
+    logger.info(
+        "[build_analysis] Analysis prompt sent to LLM (session_id=%s):\n%s",
+        session.session_id,
+        analysis_text,
     )
     final_response = await llm.ainvoke([analysis_message])
     analysis: str = str(final_response.content)
@@ -274,3 +285,127 @@ async def analyze_build(
             if doc.metadata.get("source")
         ],
     )
+
+
+def _sse_event(event: str, data: dict) -> str:
+    """Return a single Server-Sent Event payload line."""
+    return f"event: {event}\ndata: {json.dumps(data, ensure_ascii=True)}\n\n"
+
+
+async def stream_analyze_build(
+    image_bytes: bytes,
+    media_type: str,
+    question: str | None,
+    session_id: str | None,
+    temperature: float | None = None,
+    system_prompt: str | None = None,
+) -> AsyncIterator[str]:
+    """Stream Multimodal RAG build analysis as SSE events.
+
+    Steps 1–2 (extraction + enrichment) run normally, then Step 3
+    (final analysis) is streamed token by token.
+
+    Event types:
+      - start: session metadata + sources
+      - token: incremental text chunks
+      - end: final metadata
+      - error: failure details
+    """
+    user_question = (
+        question.strip() if question and question.strip() else _DEFAULT_QUESTION
+    )
+
+    session = await prepare_session_for_message(session_id, user_question)
+    image_url = _encode_image(image_bytes, media_type)
+
+    llm = ChatOpenAI(
+        model=_VISION_BUILD_MODEL,
+        temperature=temperature if temperature is not None else LLM_TEMPERATURE,
+        api_key=SecretStr(os.environ["OPENAI_API_KEY"]),
+    )
+
+    # Step 1 — Item extraction (not streamed, fast)
+    extraction_message = HumanMessage(
+        content=[
+            {"type": "text", "text": _build_extraction_prompt()},
+            {"type": "image_url", "image_url": {"url": image_url, "detail": "high"}},
+        ]
+    )
+    extraction_response = await llm.ainvoke([extraction_message])
+    extracted_items: str = str(extraction_response.content).strip()
+
+    item_ids = _parse_build_item_ids(extracted_items)
+    if not item_ids:
+        raise HTTPException(
+            status_code=422,
+            detail=(
+                "No recognisable Albion Online equipment items were detected in the image. "
+                "Please upload a build or inventory screenshot from Albion Online."
+            ),
+        )
+
+    # Step 2 — Enrichment (market + wiki)
+    market_data = await _fetch_build_market_prices(item_ids)
+    market_context = _format_market_context(market_data)
+
+    retriever = get_retriever()
+    wiki_docs = await retriever.ainvoke(extracted_items)
+    wiki_context = "\n\n".join(doc.page_content for doc in wiki_docs)
+    sources = [
+        doc.metadata.get("source", "")
+        for doc in wiki_docs
+        if doc.metadata.get("source")
+    ]
+
+    # Build analysis prompt
+    analysis_text = _ANALYSIS_PROMPT.format(
+        wiki_context=wiki_context or "No specific wiki entries found for these items.",
+        market_context=market_context,
+        items=extracted_items,
+    )
+
+    if system_prompt:
+        guardrails_result = await check_guardrails(system_prompt)
+        if not guardrails_result.allowed:
+            raise HTTPException(
+                status_code=422,
+                detail=guardrails_result.refusal_message
+                or "Custom system prompt rejected by domain guardrails.",
+            )
+        analysis_text += (
+            "\n\nAdditional user instructions:\n" + system_prompt
+        )
+
+    analysis_message = HumanMessage(
+        content=[
+            {"type": "text", "text": analysis_text},
+            {"type": "image_url", "image_url": {"url": image_url, "detail": "high"}},
+            {"type": "text", "text": user_question},
+        ]
+    )
+
+    # Step 3 — Stream the final analysis
+    yield _sse_event("start", {"session_id": session.session_id, "sources": sources})
+
+    answer_chunks: list[str] = []
+    try:
+        async for chunk in llm.astream([analysis_message]):
+            text = getattr(chunk, "content", "")
+            if isinstance(text, str) and text:
+                answer_chunks.append(text)
+                yield _sse_event("token", {"text": text})
+
+        full_answer = "".join(answer_chunks)
+        await save_turn(
+            ConversationTurn(
+                session_id=session.session_id,
+                query=user_question,
+                answer=full_answer,
+                query_type="vision_build",
+                game_mode="General",
+            )
+        )
+
+        yield _sse_event("end", {"session_id": session.session_id, "sources": sources})
+    except Exception as exc:
+        yield _sse_event("error", {"message": str(exc)})
