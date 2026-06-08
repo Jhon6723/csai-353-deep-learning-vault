@@ -8,7 +8,12 @@ Orchestrates the full answer pipeline:
   5. Generate an answer using the OpenAI LLM with the retrieved context
 """
 
+import json
+import logging
 import os
+import uuid
+from dataclasses import dataclass, field
+from collections.abc import AsyncIterator
 
 from pydantic import SecretStr
 from langchain_openai import ChatOpenAI
@@ -22,8 +27,14 @@ from app.core.config.settings import (
 )
 from app.infrastructure.vector_store import get_retriever
 from app.infrastructure.albion_api import fetch_market_prices
+from app.infrastructure.conversation_store import (
+    get_recent_turns,
+    prepare_session_for_message,
+    save_turn,
+)
 from app.core.domain.models import (
     AgentResponse,
+    ConversationTurn,
     GameMode,
     MarketEntry,
     QueryRequest,
@@ -39,6 +50,7 @@ _SYSTEM_PROMPT = (
     "Never invent game data — only use what is in the context or market data.\n\n"
     "Wiki Context:\n{context}\n\n"
     "{market_context}"
+    "{history_context}"
     "Always answer in English, regardless of the user's question language."
 )
 
@@ -48,6 +60,21 @@ _RAG_PROMPT = ChatPromptTemplate.from_messages(
         ("human", "{question}"),
     ]
 )
+
+logger = logging.getLogger(__name__)
+
+
+@dataclass
+class _RagContext:
+    """Intermediate data shared by non-stream and stream RAG execution paths."""
+
+    query_type: QueryType
+    game_mode: GameMode
+    market_data: list[MarketEntry] | None
+    market_context: str
+    sources: list[str]
+    messages: list
+    session_id: str = field(default_factory=lambda: str(uuid.uuid4()))
 
 
 def _format_docs(docs: list[Document]) -> str:
@@ -105,12 +132,38 @@ def _detect_game_mode(query: str) -> GameMode:
     return GameMode.GENERAL
 
 
-async def run_rag_chain(request: QueryRequest) -> AgentResponse:
-    """Run the full RAG pipeline for a validated query.
+def _format_history(turns: list) -> str:
+    """Format conversation history turns into a prompt-ready string."""
+    if not turns:
+        return ""
+    lines = ["Conversation History (most recent session context):"]
+    for turn in turns:
+        lines.append(f"  [User]: {turn.query}")
+        lines.append(f"  [Agent]: {turn.answer}")
+    return "\n".join(lines) + "\n\n"
 
-    Fetches market data when the query is market-related, retrieves the most
-    relevant wiki documents, then calls the LLM with the combined context.
-    """
+
+def _format_prompt_for_log(messages: list) -> str:
+    """Render the final chat messages into a readable log string."""
+    lines: list[str] = []
+    for message in messages:
+        role = getattr(message, "type", message.__class__.__name__)
+        content = getattr(message, "content", "")
+        lines.append(f"[{role}]\n{content}")
+    return "\n\n".join(lines)
+
+
+def _log_prompt(messages: list, session_id: str) -> None:
+    """Log the exact prompt payload right before sending it to the LLM."""
+    logger.info(
+        "Prompt sent to LLM for session_id=%s:\n%s",
+        session_id,
+        _format_prompt_for_log(messages),
+    )
+
+
+async def _build_rag_context(request: QueryRequest) -> _RagContext:
+    """Build all data required to run the RAG LLM call."""
     query_type = _detect_query_type(request.query)
     game_mode = _detect_game_mode(request.query)
 
@@ -138,30 +191,131 @@ async def run_rag_chain(request: QueryRequest) -> AgentResponse:
                 "at this time. Inform the user that the item may not have current listings.\n\n"
             )
 
-    # Retrieve documents outside the chain to avoid global state (thread-safe)
     retriever = get_retriever()
     docs = retriever.invoke(request.query)
     context = _format_docs(docs)
     sources = list({doc.metadata.get("source", "Albion Wiki") for doc in docs})
 
-    llm = ChatOpenAI(
-        model=LLM_MODEL,
-        temperature=LLM_TEMPERATURE,
-        api_key=SecretStr(os.environ["OPENAI_API_KEY"]),
-    )
+    session = await prepare_session_for_message(request.session_id, request.query)
+    prior_turns = await get_recent_turns(session.session_id)
+    history_context = _format_history(prior_turns)
 
     messages = _RAG_PROMPT.format_messages(
         context=context,
         question=request.query,
         market_context=market_context,
+        history_context=history_context,
     )
-    response = await llm.ainvoke(messages)
+
+    return _RagContext(
+        query_type=query_type,
+        game_mode=game_mode,
+        market_data=market_data,
+        market_context=market_context,
+        sources=sources,
+        messages=messages,
+        session_id=session.session_id,
+    )
+
+
+def _build_llm() -> ChatOpenAI:
+    """Create the OpenAI chat model client used by the RAG pipeline."""
+    return ChatOpenAI(
+        model=LLM_MODEL,
+        temperature=LLM_TEMPERATURE,
+        api_key=SecretStr(os.environ["OPENAI_API_KEY"]),
+    )
+
+
+def _sse_event(event: str, data: dict) -> str:
+    """Return a single Server-Sent Event payload line."""
+    return f"event: {event}\ndata: {json.dumps(data, ensure_ascii=True)}\n\n"
+
+
+async def stream_rag_events(request: QueryRequest) -> AsyncIterator[str]:
+    """Yield RAG response as SSE events.
+
+    Event types:
+      - start: metadata before token generation
+      - token: incremental text chunks
+      - end: final metadata after token generation
+      - error: failure details
+    """
+    rag = await _build_rag_context(request)
+    llm = _build_llm()
+    # _log_prompt(rag.messages, rag.session_id)
+
+    yield _sse_event(
+        "start",
+        {
+            "query_type": rag.query_type.value,
+            "game_mode": rag.game_mode.value,
+            "sources": rag.sources,
+        },
+    )
+
+    answer_chunks: list[str] = []
+    try:
+        async for chunk in llm.astream(rag.messages):
+            text = getattr(chunk, "content", "")
+            if isinstance(text, str) and text:
+                answer_chunks.append(text)
+                yield _sse_event("token", {"text": text})
+
+        full_answer = "".join(answer_chunks)
+        await save_turn(
+            ConversationTurn(
+                session_id=rag.session_id,
+                query=request.query,
+                answer=full_answer,
+                query_type=rag.query_type.value,
+                game_mode=rag.game_mode.value,
+            )
+        )
+
+        yield _sse_event(
+            "end",
+            {
+                "query_type": rag.query_type.value,
+                "game_mode": rag.game_mode.value,
+                "sources": rag.sources,
+                "session_id": rag.session_id,
+                "market_data": [entry.model_dump() for entry in rag.market_data]
+                if rag.market_data
+                else None,
+            },
+        )
+    except Exception as exc:
+        yield _sse_event("error", {"message": str(exc)})
+
+
+async def run_rag_chain(request: QueryRequest) -> AgentResponse:
+    """Run the full RAG pipeline for a validated query.
+
+    Fetches market data when the query is market-related, retrieves the most
+    relevant wiki documents, then calls the LLM with the combined context.
+    """
+    rag = await _build_rag_context(request)
+    llm = _build_llm()
+    # _log_prompt(rag.messages, rag.session_id)
+    response = await llm.ainvoke(rag.messages)
     answer: str = str(response.content)
+
+    await save_turn(
+        ConversationTurn(
+            session_id=rag.session_id,
+            query=request.query,
+            answer=answer,
+            query_type=rag.query_type.value,
+            game_mode=rag.game_mode.value,
+        )
+    )
 
     return AgentResponse(
         answer=answer,
-        query_type=query_type,
-        game_mode=game_mode,
-        sources=sources,
-        market_data=market_data,
+        query_type=rag.query_type,
+        game_mode=rag.game_mode,
+        sources=rag.sources,
+        market_data=rag.market_data,
+        session_id=rag.session_id,
     )
