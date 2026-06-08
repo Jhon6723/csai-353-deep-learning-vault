@@ -4,6 +4,7 @@ Creates the FastAPI app, registers API routers, and starts the Uvicorn server.
 Environment variables are loaded from a .env file via python-dotenv.
 """
 
+import logging
 import os
 from contextlib import asynccontextmanager
 
@@ -11,9 +12,12 @@ import uvicorn
 from dotenv import load_dotenv
 from fastapi import FastAPI
 
+from app.api.v1.analyze import router as analyze_router
 from app.api.v1.query import router as query_router
+from app.api.v1.sessions import router as sessions_router
 
 load_dotenv()
+logging.basicConfig(level=logging.INFO)
 
 
 def _validate_required_env() -> None:
@@ -43,7 +47,15 @@ app = FastAPI(
     lifespan=lifespan,
 )
 
+@app.get("/", tags=["Health"])
+async def health() -> dict[str, str]:
+    """Liveness probe — returns 200 OK if the server is running."""
+    return {"status": "ok"}
+
+
 app.include_router(query_router, prefix="/api/v1")
+app.include_router(sessions_router, prefix="/api/v1")
+app.include_router(analyze_router, prefix="/api/v1")
 
 
 def main() -> None:
