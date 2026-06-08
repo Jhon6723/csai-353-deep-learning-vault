@@ -1,7 +1,9 @@
-"""API v1 — /analyze endpoint.
+"""API v1 — /analyze and /analyze/build endpoints.
 
-Accepts an Albion Online in-game screenshot and an optional question,
-runs guardrails on the question, then calls GPT-4o vision for analysis.
+Two vision endpoints backed by different pipelines:
+  - POST /analyze       — GPT-4o-mini pure vision, general screenshot analysis.
+  - POST /analyze/build — GPT-4o Multimodal RAG, identifies items and fetches
+                          live market prices before generating a build evaluation.
 
 Supported image formats: JPEG, PNG, WEBP, GIF (static).
 Maximum file size: 5 MB.
@@ -11,6 +13,7 @@ from fastapi import APIRouter, Form, HTTPException, UploadFile
 
 from app.guardrails.engine import check_guardrails
 from app.core.services.vision_service import analyze_image
+from app.core.services.build_analysis_service import analyze_build
 from app.core.domain.models import VisionResponse
 
 router = APIRouter(prefix="/analyze", tags=["Vision"])
@@ -19,24 +22,14 @@ _MAX_FILE_SIZE = 5 * 1024 * 1024  # 5 MB
 _ALLOWED_MEDIA_TYPES = {"image/jpeg", "image/png", "image/webp", "image/gif"}
 
 
-@router.post("", response_model=VisionResponse)  # type: ignore[misc]
-async def analyze_screenshot(
+async def _validate_upload(
     file: UploadFile,
-    question: str | None = Form(default=None),
-    session_id: str | None = Form(default=None),
-) -> VisionResponse:
-    """Analyze an Albion Online screenshot with GPT-4o vision.
+    question: str | None,
+) -> tuple[bytes, str | None]:
+    """Shared validation for image uploads: type, size, and guardrails check.
 
-    - **file**: image file (JPEG, PNG, WEBP or GIF, max 5 MB).
-    - **question**: optional question about the screenshot.
-    - **session_id**: optional session ID to continue an existing conversation.
-
-    Returns a VisionResponse with the analysis and the session_id to use
-    in subsequent requests.
+    Returns the raw image bytes and the sanitised question (or None).
     """
-    question = question.strip() or None if question is not None else None
-    session_id = session_id.strip() or None if session_id is not None else None
-
     if file.content_type not in _ALLOWED_MEDIA_TYPES:
         raise HTTPException(
             status_code=415,
@@ -51,8 +44,9 @@ async def analyze_screenshot(
             detail="Image exceeds the 5 MB size limit.",
         )
 
-    if question and question.strip():
-        guardrails_result = await check_guardrails(question.strip())
+    clean_question = question.strip() or None if question is not None else None
+    if clean_question:
+        guardrails_result = await check_guardrails(clean_question)
         if not guardrails_result.allowed:
             raise HTTPException(
                 status_code=422,
@@ -60,9 +54,60 @@ async def analyze_screenshot(
                 or "Query rejected by domain guardrails.",
             )
 
+    return image_bytes, clean_question
+
+
+@router.post("", response_model=VisionResponse)  # type: ignore[misc]
+async def analyze_screenshot(
+    file: UploadFile,
+    question: str | None = Form(default=None),
+    session_id: str | None = Form(default=None),
+) -> VisionResponse:
+    """Analyze an Albion Online screenshot with GPT-4o-mini vision (pure).
+
+    - **file**: image file (JPEG, PNG, WEBP or GIF, max 5 MB).
+    - **question**: optional question about the screenshot.
+    - **session_id**: optional session ID to continue an existing conversation.
+
+    Returns a VisionResponse with the analysis and the session_id to use
+    in subsequent requests.
+    """
+    session_id = session_id.strip() or None if session_id is not None else None
+    image_bytes, clean_question = await _validate_upload(file, question)
+
     return await analyze_image(
         image_bytes=image_bytes,
         media_type=file.content_type,
-        question=question,
+        question=clean_question,
+        session_id=session_id,
+    )
+
+
+@router.post("/build", response_model=VisionResponse)  # type: ignore[misc]
+async def analyze_build_screenshot(
+    file: UploadFile,
+    question: str | None = Form(default=None),
+    session_id: str | None = Form(default=None),
+) -> VisionResponse:
+    """Analyze an Albion Online build screenshot with Multimodal RAG.
+
+    Two-step pipeline:
+    1. GPT-4o identifies visible equipment items from the image.
+    2. Live market prices and wiki context are fetched for the detected items,
+       then GPT-4o generates an enriched build evaluation.
+
+    - **file**: build screenshot (JPEG, PNG, WEBP or GIF, max 5 MB).
+    - **question**: optional question about the build (e.g. cost-efficiency, PvP viability).
+    - **session_id**: optional session ID to continue an existing conversation.
+
+    Returns a VisionResponse with the analysis, wiki sources, and session_id.
+    """
+    session_id = session_id.strip() or None if session_id is not None else None
+    image_bytes, clean_question = await _validate_upload(file, question)
+
+    return await analyze_build(
+        image_bytes=image_bytes,
+        media_type=file.content_type,
+        question=clean_question,
         session_id=session_id,
     )
