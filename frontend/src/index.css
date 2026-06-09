@@ -1,0 +1,73 @@
+@import "tailwindcss";
+
+:root {
+  --background: #0f1117;
+  --foreground: #e2e8f0;
+  --sidebar: #161b27;
+  --surface: #1e2535;
+  --card: #1e2535;
+  --border: #2a3347;
+  --input: #2a3347;
+  --input-background: #1a2030;
+  --primary: #3b6fd4;
+  --primary-hover: #2d5bb8;
+  --primary-foreground: #ffffff;
+  --muted-foreground: #64748b;
+  --accent: #1e3a6e;
+  --popover: #1e2535;
+  --success: #22c55e;
+  --success-foreground: #ffffff;
+  --warning: #f59e0b;
+  --error: #ef4444;
+  --error-foreground: #ffffff;
+  --message-user-bg: #3b6fd4;
+  --message-assistant-bg: #1e2535;
+}
+
+* {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+}
+
+body {
+  background-color: var(--background);
+  color: var(--foreground);
+  font-family: system-ui, -apple-system, sans-serif;
+  line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+}
+
+html, body, #root {
+  height: 100%;
+}
+
+/* ── Responsive ─────────────────────────────────────────── */
+@media (max-width: 1023px) {
+  /* Show hamburger in ChatWindow header */
+  .sidebar-toggle {
+    display: flex !important;
+  }
+
+  /* Show X close button inside Sidebar overlay */
+  .sidebar-close-btn {
+    display: flex !important;
+  }
+}
+
+@media (max-width: 767px) {
+  /* On small screens ConfigPanel is a full-width bottom sheet overlay */
+  .config-panel-overlay {
+    position: fixed !important;
+    inset: 0 !important;
+    width: 100% !important;
+    max-width: 100% !important;
+    z-index: 50 !important;
+    border-left: none !important;
+    border-top: 1px solid var(--border) !important;
+    top: auto !important;
+    height: 80vh !important;
+    border-radius: 16px 16px 0 0 !important;
+    overflow-y: auto;
+  }
+}
