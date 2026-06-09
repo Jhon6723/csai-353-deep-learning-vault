@@ -228,3 +228,7 @@ pyrightconfig.json
 # Project-specific
 src/data/vector_store/
 repomix-output.xml
+
+# Frontend
+frontend/node_modules/
+frontend/dist/

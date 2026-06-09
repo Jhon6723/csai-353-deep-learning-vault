@@ -17,9 +17,9 @@ from app.api.v1.query import router as query_router
 from app.api.v1.sessions import router as sessions_router
 
 load_dotenv()
-# logging.basicConfig(level=logging.INFO)
-# logging.getLogger("nemoguardrails").setLevel(logging.WARNING)
-# logging.getLogger("httpx").setLevel(logging.WARNING)
+logging.basicConfig(level=logging.INFO)
+logging.getLogger("nemoguardrails").setLevel(logging.WARNING)
+logging.getLogger("httpx").setLevel(logging.WARNING)
 
 
 def _validate_required_env() -> None:

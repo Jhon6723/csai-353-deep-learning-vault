@@ -19,19 +19,26 @@ A domain-restricted RAG (Retrieval-Augmented Generation) agent for **Albion Onli
 The project follows **Clean Architecture** principles with clear separation of concerns:
 
 ```
-src/app/
-├── api/v1/           # HTTP endpoints (FastAPI routers)
-│   ├── query.py      # POST /query, POST /query/stream
-│   ├── sessions.py   # POST/GET /sessions, GET /sessions/{id}/messages, DELETE /sessions/{id}
-│   └── analyze.py    # POST /analyze, /analyze/stream, /analyze/build, /analyze/build/stream
-├── cli/              # Interactive CLI client (Rich formatting, streaming-aware)
-├── core/
-│   ├── config/       # settings.py, constants.py, keywords.py, albion_config.py
-│   ├── domain/       # Pydantic models (QueryRequest, AgentResponse, VisionResponse...)
-│   └── services/     # RAG chain + vision service + build analysis business logic
-├── guardrails/       # NeMo Guardrails + deterministic keyword filters
-├── infrastructure/   # Vector store (ChromaDB) + Albion API client + MongoDB store
-└── main.py           # FastAPI app entry point
+csai-353-deep-learning-vault/
+├── src/app/                  # FastAPI backend
+│   ├── api/v1/               # HTTP endpoints (FastAPI routers)
+│   │   ├── query.py          # POST /query, POST /query/stream
+│   │   ├── sessions.py       # POST/GET /sessions, GET /sessions/{id}/messages, DELETE /sessions/{id}
+│   │   └── analyze.py        # POST /analyze, /analyze/stream, /analyze/build, /analyze/build/stream
+│   ├── cli/                  # Interactive CLI client (Rich formatting, streaming-aware)
+│   ├── core/
+│   │   ├── config/           # settings.py, constants.py, keywords.py, albion_config.py
+│   │   ├── domain/           # Pydantic models (QueryRequest, AgentResponse, VisionResponse...)
+│   │   └── services/         # RAG chain + vision service + build analysis business logic
+│   ├── guardrails/           # NeMo Guardrails + deterministic keyword filters
+│   ├── infrastructure/       # Vector store (ChromaDB) + Albion API client + MongoDB store
+│   └── main.py               # FastAPI app entry point
+└── frontend/                 # React + Vite + TypeScript SPA
+    ├── src/
+    │   ├── components/       # Sidebar, ChatWindow, MessageList, ConfigPanel
+    │   ├── services/api.ts   # API client (sessions, streaming SSE, vision upload)
+    │   └── types/            # Shared TypeScript types
+    └── index.html
 ```
 
 ### Features
@@ -55,6 +62,20 @@ src/app/
 - **Additive system prompts** — User-provided `system_prompt` values are appended to the existing domain prompt (not replaced), preserving the agent's Albion Online expertise while allowing additional instructions
 - **Guardrails on system prompts** — All custom `system_prompt` values pass through the full guardrails engine (deterministic filters + NeMo Guardrails) before being used; blocked prompts return HTTP 422
 - **Vision streaming** — `POST /api/v1/analyze/stream` and `POST /api/v1/analyze/build/stream` emit SSE events (`start`, `token`, `end`, `error`) for real-time token delivery, matching the existing `/query/stream` pattern
+
+### Model evaluation and selection
+
+| Component | Model | Justification |
+|-----------|-------|---------------|
+| RAG pipeline | `gpt-4o-mini` | Handles text-based Q&A with retrieved wiki context. The task is primarily comprehension and synthesis of provided documents — a capability where `gpt-4o-mini` performs on par with larger models at a fraction of the cost and latency (~2–3× faster responses). |
+| Vision (pure) | `gpt-4o-mini` | General screenshot analysis (map locations, UI elements, Destiny Board). These are straightforward visual identification tasks that do not require the advanced reasoning of `gpt-4o`. |
+| Build analysis | `gpt-4o` | The most demanding pipeline: GPT-4o must read small in-game icons, identify specific equipment items by tier, and distinguish visually similar gear. `gpt-4o-mini` produced significantly more misidentifications in testing (especially for T5–T8 artifacts), so the full `gpt-4o` model is justified here despite higher cost. |
+| Embeddings | `text-embedding-3-small` | Embeds wiki documents into ChromaDB. The `small` variant provides strong semantic similarity for domain-specific Albion Online content while keeping embedding costs and vector dimensions low (1536-d). The `large` variant was tested but showed negligible retrieval improvement for this corpus size (~30 documents). |
+
+**Trade-offs considered:**
+- **Why not `gpt-4o` everywhere?** — Cost and latency. A single build analysis call with `gpt-4o` costs ~10× more than a RAG query with `gpt-4o-mini`. For a demo application, reserving the expensive model only for the task that truly needs it (fine-grained visual item recognition) is the pragmatic choice.
+- **Why not a cheaper model for build analysis?** — Tested with `gpt-4o-mini` for item extraction: it frequently confused Artifact items (e.g. Mercenary Jacket vs Assassin Jacket) and missed tier numbers on small icons. The accuracy drop was unacceptable for the market price lookup step, where a wrong item ID returns irrelevant prices.
+- **Temperature default (0.2)** — Low temperature ensures the RAG pipeline produces factual, grounded answers based on the retrieved context rather than hallucinating information. Users can override up to 1.0 for more exploratory responses.
 
 #### Known limitations — Build Analyzer
 
@@ -111,6 +132,16 @@ Server starts at `http://localhost:8000`. Interactive docs available at `http://
 ```
 $ python -m app.cli.client
 ```
+
+### Running the frontend (SPA)
+
+```
+$ cd frontend
+$ npm install
+$ npm run dev
+```
+
+The SPA starts at `http://localhost:5173` and proxies API calls to the backend at `http://localhost:8000`. Make sure the backend is running before starting the frontend.
 
 ### API usage
 

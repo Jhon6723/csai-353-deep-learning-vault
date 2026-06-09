@@ -200,19 +200,24 @@ async def _build_rag_context(request: QueryRequest) -> _RagContext:
                 detail=guardrails_result.refusal_message
                 or "Custom system prompt rejected by domain guardrails.",
             )
-        effective_prompt = (
+        base_prompt = (
             _SYSTEM_RAG_PROMPT + "\n\n"
             "Additional user instructions:\n" + request.system_prompt
         )
     else:
-        effective_prompt = _SYSTEM_RAG_PROMPT
+        base_prompt = _SYSTEM_RAG_PROMPT
+
+    effective_prompt = (
+        f"{base_prompt}\n\n"
+        f"Wiki Context:\n{context}\n\n"
+        f"{market_context}"
+        f"{history_context}"
+        "Always answer in English, regardless of the user's question language."
+    )
 
     messages = _RAG_PROMPT.format_messages(
         system_prompt=effective_prompt,
-        context=context,
         question=request.query,
-        market_context=market_context,
-        history_context=history_context,
     )
 
     return _RagContext(
