@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import ChatWindow from './components/ChatWindow';
 import ConfigPanel from './components/ConfigPanel';
 import Sidebar from './components/Sidebar';
-import { createSession, deleteSession, getSessionMessages, getSessions, streamQuery } from './services/api';
+import { checkHealth, createSession, deleteSession, getSessionMessages, getSessions, streamAnalyzeBuild, streamAnalyzeImage, streamQuery } from './services/api';
 import type { Message, Session } from './types';
 
 export default function App() {
@@ -15,7 +15,19 @@ export default function App() {
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [temperature, setTemperature] = useState(0.2);
   const [systemPrompt, setSystemPrompt] = useState('');
+  const [serverStatus, setServerStatus] = useState<'online' | 'offline'>('offline');
   const abortRef = useRef<(() => void) | null>(null);
+
+  // Health check polling
+  useEffect(() => {
+    const check = async () => {
+      const healthy = await checkHealth();
+      setServerStatus(healthy ? 'online' : 'offline');
+    };
+    check(); // initial check
+    const interval = setInterval(check, 5000); // poll every 5s
+    return () => clearInterval(interval);
+  }, []);
 
   const loadSessions = useCallback(async () => {
     try {
@@ -167,6 +179,87 @@ export default function App() {
     abortRef.current = abort;
   }, [activeSessionId, temperature, systemPrompt]);
 
+  const handleSendImage = useCallback(async (file: File, isBuild: boolean, question?: string) => {
+    let sessionId = activeSessionId;
+
+    if (!sessionId) {
+      try {
+        const data = await createSession();
+        sessionId = data.session_id;
+        const newSession: Session = { id: sessionId, title: 'New conversation', timestamp: 'Now', messages: [] };
+        setSessions((prev) => [newSession, ...prev]);
+        setActiveSessionId(sessionId);
+      } catch {
+        const id = `local-${Date.now()}`;
+        sessionId = id;
+        const newSession: Session = { id, title: 'New conversation', timestamp: 'Now', messages: [] };
+        setSessions((prev) => [newSession, ...prev]);
+        setActiveSessionId(id);
+      }
+    }
+
+    if (abortRef.current) { abortRef.current(); abortRef.current = null; }
+
+    const displayContent = question
+      ? `[Image: ${file.name}] ${question}`
+      : `[Image: ${file.name}]`;
+
+    const userMsg: Message = {
+      id: `u-${Date.now()}`,
+      role: 'user',
+      content: displayContent,
+      timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+    };
+    setMessages((prev) => [...prev, userMsg]);
+    setIsTyping(true);
+    setStreamingContent('');
+
+    let accumulated = '';
+    const streamFn = isBuild ? streamAnalyzeBuild : streamAnalyzeImage;
+
+    const abort = streamFn(
+      file,
+      sessionId,
+      temperature,
+      systemPrompt,
+      question,
+      (token) => {
+        accumulated += token;
+        setStreamingContent(accumulated);
+      },
+      () => {
+        const assistantMsg: Message = {
+          id: `a-${Date.now()}`,
+          role: 'assistant',
+          content: accumulated,
+          timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+        };
+        setMessages((prev) => [...prev, assistantMsg]);
+        setIsTyping(false);
+        setStreamingContent('');
+        setSessions((prev) =>
+          prev.map((s) =>
+            s.id === sessionId && s.title === 'New conversation'
+              ? { ...s, title: (question || file.name).slice(0, 40) }
+              : s
+          )
+        );
+      },
+      (err) => {
+        const errMsg: Message = {
+          id: `e-${Date.now()}`,
+          role: 'assistant',
+          content: `Error: ${err}`,
+          timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+        };
+        setMessages((prev) => [...prev, errMsg]);
+        setIsTyping(false);
+        setStreamingContent('');
+      }
+    );
+    abortRef.current = abort;
+  }, [activeSessionId, temperature, systemPrompt]);
+
   const activeSession = sessions.find((s) => s.id === activeSessionId);
 
   return (
@@ -218,11 +311,12 @@ export default function App() {
 
       <ChatWindow
         title={activeSession?.title || 'Select or create a conversation'}
-        status={isTyping ? 'typing' : 'online'}
+        status={serverStatus === 'offline' ? 'offline' : isTyping ? 'typing' : 'online'}
         messages={messages}
         isTyping={isTyping}
         streamingContent={streamingContent}
         onSendMessage={handleSendMessage}
+        onSendImage={handleSendImage}
         onOpenSettings={() => setConfigOpen((v) => !v)}
         onOpenSidebar={() => setSidebarOpen(true)}
       />
