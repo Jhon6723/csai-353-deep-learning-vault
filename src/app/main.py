@@ -49,7 +49,7 @@ app = FastAPI(
     lifespan=lifespan,
 )
 
-@app.get("/", tags=["Health"])
+@app.get("/health", tags=["Health"])
 async def health() -> dict[str, str]:
     """Liveness probe — returns 200 OK if the server is running."""
     return {"status": "ok"}
