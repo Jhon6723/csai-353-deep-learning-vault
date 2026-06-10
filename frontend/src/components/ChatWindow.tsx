@@ -1,4 +1,4 @@
-import { Menu, Paperclip, Send, Settings } from 'lucide-react';
+import { Image as ImageIcon, Menu, Paperclip, Send, Settings, X } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import type { Message } from '../types';
 import MessageList from './MessageList';
@@ -10,6 +10,7 @@ interface ChatWindowProps {
   isTyping: boolean;
   streamingContent: string;
   onSendMessage: (content: string) => void;
+  onSendImage: (file: File, isBuild: boolean, question?: string) => void;
   onOpenSettings: () => void;
   onOpenSidebar: () => void;
 }
@@ -33,18 +34,53 @@ export default function ChatWindow({
   isTyping,
   streamingContent,
   onSendMessage,
+  onSendImage,
   onOpenSettings,
   onOpenSidebar,
 }: ChatWindowProps) {
   const [input, setInput] = useState('');
+  const [selectedFile, setSelectedFile] = useState<File | null>(null);
+  const [isBuildAnalysis, setIsBuildAnalysis] = useState(false);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
 
   const handleSend = () => {
-    if (input.trim()) {
+    if (selectedFile) {
+      onSendImage(selectedFile, isBuildAnalysis, input.trim() || undefined);
+      setSelectedFile(null);
+      setInput('');
+      setIsBuildAnalysis(false);
+      if (textareaRef.current) textareaRef.current.style.height = 'auto';
+    } else if (input.trim()) {
       onSendMessage(input.trim());
       setInput('');
       if (textareaRef.current) textareaRef.current.style.height = 'auto';
     }
+  };
+
+  const handleFileSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (file) {
+      if (!file.type.startsWith('image/')) {
+        alert('Please select an image file (JPEG, PNG, WEBP, GIF)');
+        return;
+      }
+      if (file.size > 5 * 1024 * 1024) {
+        alert('Image must be smaller than 5 MB');
+        return;
+      }
+      setSelectedFile(file);
+    }
+  };
+
+  const handlePaperclipClick = () => {
+    fileInputRef.current?.click();
+  };
+
+  const clearSelectedFile = () => {
+    setSelectedFile(null);
+    setIsBuildAnalysis(false);
+    if (fileInputRef.current) fileInputRef.current.value = '';
   };
 
   const handleKeyDown = (e: React.KeyboardEvent) => {
@@ -131,12 +167,36 @@ export default function ChatWindow({
               padding: 12,
             }}
           >
+            {/* Selected file preview */}
+            {selectedFile && (
+              <div style={{ marginBottom: 12, display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '6px 10px', background: 'var(--surface)', borderRadius: 6, border: '1px solid var(--border)' }}>
+                  <ImageIcon size={16} style={{ color: 'var(--primary)' }} />
+                  <span style={{ fontSize: 12, color: 'var(--foreground)', maxWidth: 150, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                    {selectedFile.name}
+                  </span>
+                  <button onClick={clearSelectedFile} style={{ background: 'none', border: 'none', cursor: 'pointer', padding: 2, display: 'flex' }}>
+                    <X size={14} style={{ color: 'var(--muted-foreground)' }} />
+                  </button>
+                </div>
+                {/* Build analysis toggle */}
+                <label style={{ display: 'flex', alignItems: 'center', gap: 6, cursor: 'pointer', fontSize: 12, color: 'var(--foreground)' }}>
+                  <input
+                    type="checkbox"
+                    checked={isBuildAnalysis}
+                    onChange={(e) => setIsBuildAnalysis(e.target.checked)}
+                    style={{ cursor: 'pointer' }}
+                  />
+                  Build analysis (identifies items + market prices)
+                </label>
+              </div>
+            )}
             <textarea
               ref={textareaRef}
               value={input}
               onChange={(e) => setInput(e.target.value)}
               onKeyDown={handleKeyDown}
-              placeholder="Type your message..."
+              placeholder={selectedFile ? "Add an optional question about the image..." : "Type your message..."}
               rows={1}
               style={{
                 width: '100%',
@@ -152,15 +212,26 @@ export default function ChatWindow({
               }}
             />
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginTop: 8 }}>
-              <button style={{ background: 'none', border: 'none', cursor: 'pointer', padding: 8, borderRadius: 6 }}>
-                <Paperclip size={16} style={{ color: 'var(--muted-foreground)' }} />
+              <input
+                type="file"
+                ref={fileInputRef}
+                onChange={handleFileSelect}
+                accept="image/jpeg,image/png,image/webp,image/gif"
+                style={{ display: 'none' }}
+              />
+              <button
+                onClick={handlePaperclipClick}
+                disabled={isTyping}
+                style={{ background: 'none', border: 'none', cursor: isTyping ? 'not-allowed' : 'pointer', padding: 8, borderRadius: 6 }}
+              >
+                <Paperclip size={16} style={{ color: selectedFile ? 'var(--primary)' : 'var(--muted-foreground)' }} />
               </button>
               <button
                 onClick={handleSend}
-                disabled={!input.trim() || isTyping}
+                disabled={(!input.trim() && !selectedFile) || isTyping}
                 style={{
-                  background: input.trim() && !isTyping ? 'var(--primary)' : 'var(--surface)',
-                  color: input.trim() && !isTyping ? 'var(--primary-foreground)' : 'var(--muted-foreground)',
+                  background: (input.trim() || selectedFile) && !isTyping ? 'var(--primary)' : 'var(--surface)',
+                  color: (input.trim() || selectedFile) && !isTyping ? 'var(--primary-foreground)' : 'var(--muted-foreground)',
                   border: 'none',
                   borderRadius: 6,
                   padding: '8px 16px',
@@ -168,7 +239,7 @@ export default function ChatWindow({
                   alignItems: 'center',
                   gap: 8,
                   fontWeight: 600,
-                  cursor: input.trim() && !isTyping ? 'pointer' : 'not-allowed',
+                  cursor: (input.trim() || selectedFile) && !isTyping ? 'pointer' : 'not-allowed',
                   fontSize: 14,
                   transition: 'background 0.2s',
                 }}
