@@ -335,13 +335,16 @@ async def stream_analyze_build(
 
     item_ids = _parse_build_item_ids(extracted_items)
     if not item_ids:
-        raise HTTPException(
-            status_code=422,
-            detail=(
-                "No recognisable Albion Online equipment items were detected in the image. "
-                "Please upload a build or inventory screenshot from Albion Online."
-            ),
+        yield _sse_event(
+            "error",
+            {
+                "message": (
+                    "No recognisable Albion Online equipment items were detected in the image. "
+                    "Please upload a build or inventory screenshot from Albion Online."
+                )
+            },
         )
+        return
 
     # Step 2 — Enrichment (market + wiki)
     market_data = await _fetch_build_market_prices(item_ids)
@@ -366,11 +369,14 @@ async def stream_analyze_build(
     if system_prompt:
         guardrails_result = await check_guardrails(system_prompt)
         if not guardrails_result.allowed:
-            raise HTTPException(
-                status_code=422,
-                detail=guardrails_result.refusal_message
-                or "Custom system prompt rejected by domain guardrails.",
+            yield _sse_event(
+                "error",
+                {
+                    "message": guardrails_result.refusal_message
+                    or "Custom system prompt rejected by domain guardrails."
+                },
             )
+            return
         analysis_text += "\n\nAdditional user instructions:\n" + system_prompt
 
     analysis_message = HumanMessage(

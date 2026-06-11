@@ -147,17 +147,22 @@ async def stream_analyze_image(
         question.strip() if question and question.strip() else _DEFAULT_QUESTION
     )
 
+    if system_prompt:
+        guardrails_result = await check_guardrails(system_prompt)
+        if not guardrails_result.allowed:
+            yield _sse_event(
+                "error",
+                {
+                    "message": guardrails_result.refusal_message
+                    or "Custom system prompt rejected by domain guardrails."
+                },
+            )
+            return
+
     session = await prepare_session_for_message(session_id, user_question)
     image_url = _encode_image(image_bytes, media_type)
 
     if system_prompt:
-        guardrails_result = await check_guardrails(system_prompt)
-        if not guardrails_result.allowed:
-            raise HTTPException(
-                status_code=422,
-                detail=guardrails_result.refusal_message
-                or "Custom system prompt rejected by domain guardrails.",
-            )
         effective_prompt = (
             _SYSTEM_VISION_PROMPT + "\n\n"
             "Additional user instructions:\n" + system_prompt

@@ -259,7 +259,12 @@ async def stream_rag_events(request: QueryRequest) -> AsyncIterator[str]:
       - end: final metadata after token generation
       - error: failure details
     """
-    rag = await _build_rag_context(request)
+    try:
+        rag = await _build_rag_context(request)
+    except HTTPException as exc:
+        yield _sse_event("error", {"message": exc.detail})
+        return
+
     llm = _build_llm(request.temperature)
     _log_prompt(rag.messages, rag.session_id)
 
