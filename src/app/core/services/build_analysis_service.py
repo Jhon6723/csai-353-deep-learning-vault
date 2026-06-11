@@ -55,6 +55,7 @@ def _build_extraction_prompt() -> str:
         "Return ONLY a plain comma-separated list, nothing else."
     )
 
+
 _DEFAULT_QUESTION = "Please analyze this build screenshot and evaluate cost-efficiency."
 
 _CITIES_PARAM = ",".join(ALBION_CITIES)
@@ -247,9 +248,7 @@ async def analyze_build(
                 detail=guardrails_result.refusal_message
                 or "Custom system prompt rejected by domain guardrails.",
             )
-        analysis_text += (
-            "\n\nAdditional user instructions:\n" + system_prompt
-        )
+        analysis_text += "\n\nAdditional user instructions:\n" + system_prompt
 
     analysis_message = HumanMessage(
         content=[
@@ -372,9 +371,7 @@ async def stream_analyze_build(
                 detail=guardrails_result.refusal_message
                 or "Custom system prompt rejected by domain guardrails.",
             )
-        analysis_text += (
-            "\n\nAdditional user instructions:\n" + system_prompt
-        )
+        analysis_text += "\n\nAdditional user instructions:\n" + system_prompt
 
     analysis_message = HumanMessage(
         content=[

@@ -6,7 +6,7 @@ import sys
 import json
 from typing import TypeAlias
 
-import requests
+import requests  # type: ignore[import-untyped]
 from rich.console import Console
 from rich.panel import Panel
 from rich.markdown import Markdown
@@ -46,7 +46,9 @@ def query_agent(question: str) -> tuple[ApiResponse, int]:
     return response.json(), response.status_code
 
 
-def stream_query_agent(question: str, session_id: str | None = None) -> tuple[ApiResponse, int]:
+def stream_query_agent(
+    question: str, session_id: str | None = None
+) -> tuple[ApiResponse, int]:
     """Send a query to the streaming endpoint and render tokens in real-time.
 
     Returns a terminal (response_like_dict, status_code) tuple to keep a
@@ -92,7 +94,7 @@ def stream_query_agent(question: str, session_id: str | None = None) -> tuple[Ap
                 try:
                     payload = json.loads(current_data)
                     if isinstance(payload, dict):
-                        final_meta = payload
+                        final_meta = payload  # type: ignore[assignment]
                 except json.JSONDecodeError:
                     pass
             elif current_event == "error" and current_data:
@@ -103,9 +105,11 @@ def stream_query_agent(question: str, session_id: str | None = None) -> tuple[Ap
                 message = payload.get("message") if isinstance(payload, dict) else None
                 console.print()
                 return {
-                    "detail": message
-                    if isinstance(message, str)
-                    else "Unknown streaming error."
+                    "detail": (
+                        message
+                        if isinstance(message, str)
+                        else "Unknown streaming error."
+                    )
                 }, 500
 
             current_event = None

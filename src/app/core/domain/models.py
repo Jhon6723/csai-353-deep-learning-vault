@@ -115,7 +115,9 @@ class AgentResponse(BaseModel):  # type: ignore[misc]
 class VisionResponse(BaseModel):  # type: ignore[misc]
     """Response returned by the vision analysis endpoint."""
 
-    analysis: str = Field(..., description="GPT-4o description and analysis of the image")
+    analysis: str = Field(
+        ..., description="GPT-4o description and analysis of the image"
+    )
     session_id: str = Field(
         ..., description="Session ID to continue this conversation in the next request"
     )

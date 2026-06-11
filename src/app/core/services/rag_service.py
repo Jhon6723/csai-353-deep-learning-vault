@@ -26,7 +26,7 @@ from app.core.config.settings import (
     LLM_MODEL,
     LLM_TEMPERATURE,
     MARKET_QUERY_KEYWORDS,
-    _SYSTEM_RAG_PROMPT
+    _SYSTEM_RAG_PROMPT,
 )
 from app.guardrails.engine import check_guardrails
 from app.infrastructure.vector_store import get_retriever
@@ -44,7 +44,6 @@ from app.core.domain.models import (
     QueryRequest,
     QueryType,
 )
-
 
 _RAG_PROMPT = ChatPromptTemplate.from_messages(
     [
@@ -237,7 +236,11 @@ def _build_llm(
     """Create the OpenAI chat model client used by the RAG pipeline."""
     return ChatOpenAI(
         model=LLM_MODEL,
-        temperature=temperature_override if temperature_override is not None else LLM_TEMPERATURE,
+        temperature=(
+            temperature_override
+            if temperature_override is not None
+            else LLM_TEMPERATURE
+        ),
         api_key=SecretStr(os.environ["OPENAI_API_KEY"]),
     )
 
@@ -295,9 +298,11 @@ async def stream_rag_events(request: QueryRequest) -> AsyncIterator[str]:
                 "game_mode": rag.game_mode.value,
                 "sources": rag.sources,
                 "session_id": rag.session_id,
-                "market_data": [entry.model_dump() for entry in rag.market_data]
-                if rag.market_data
-                else None,
+                "market_data": (
+                    [entry.model_dump() for entry in rag.market_data]
+                    if rag.market_data
+                    else None
+                ),
             },
         )
     except Exception as exc:

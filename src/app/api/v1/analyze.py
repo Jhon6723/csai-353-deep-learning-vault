@@ -79,10 +79,12 @@ async def analyze_screenshot(
     """
     session_id = session_id.strip() or None if session_id is not None else None
     image_bytes, clean_question = await _validate_upload(file, question)
+    media_type = file.content_type
+    assert media_type is not None  # validated in _validate_upload
 
     return await analyze_image(
         image_bytes=image_bytes,
-        media_type=file.content_type,
+        media_type=media_type,
         question=clean_question,
         session_id=session_id,
         temperature=temperature,
@@ -115,10 +117,12 @@ async def analyze_build_screenshot(
     """
     session_id = session_id.strip() or None if session_id is not None else None
     image_bytes, clean_question = await _validate_upload(file, question)
+    media_type = file.content_type
+    assert media_type is not None  # validated in _validate_upload
 
     return await analyze_build(
         image_bytes=image_bytes,
-        media_type=file.content_type,
+        media_type=media_type,
         question=clean_question,
         session_id=session_id,
         temperature=temperature,
@@ -140,11 +144,13 @@ async def analyze_screenshot_stream(
     """
     session_id = session_id.strip() or None if session_id is not None else None
     image_bytes, clean_question = await _validate_upload(file, question)
+    media_type = file.content_type
+    assert media_type is not None  # validated in _validate_upload
 
     return StreamingResponse(
         stream_analyze_image(
             image_bytes=image_bytes,
-            media_type=file.content_type,
+            media_type=media_type,
             question=clean_question,
             session_id=session_id,
             temperature=temperature,
@@ -174,11 +180,13 @@ async def analyze_build_screenshot_stream(
     """
     session_id = session_id.strip() or None if session_id is not None else None
     image_bytes, clean_question = await _validate_upload(file, question)
+    media_type = file.content_type
+    assert media_type is not None  # validated in _validate_upload
 
     return StreamingResponse(
         stream_analyze_build(
             image_bytes=image_bytes,
-            media_type=file.content_type,
+            media_type=media_type,
             question=clean_question,
             session_id=session_id,
             temperature=temperature,

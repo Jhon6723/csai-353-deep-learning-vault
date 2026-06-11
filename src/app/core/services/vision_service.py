@@ -21,7 +21,7 @@ from fastapi import HTTPException
 from app.core.config.settings import (
     LLM_TEMPERATURE,
     _SYSTEM_VISION_PROMPT,
-    _VISION_MODEL
+    _VISION_MODEL,
 )
 from app.guardrails.engine import check_guardrails
 
