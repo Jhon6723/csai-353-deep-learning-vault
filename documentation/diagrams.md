@@ -12,15 +12,19 @@ graph TB
         subgraph API["FastAPI"]
             QR["POST /api/v1/query\nPOST /api/v1/query/stream"]
             SR["POST /api/v1/sessions\nGET /api/v1/sessions\nGET /sessions/{id}/messages\nDELETE /sessions/{id}"]
-            VR["POST /api/v1/analyze\n(GPT-4o Vision)"]
+            VR["POST /api/v1/analyze\nPOST /api/v1/analyze/stream\n(gpt-4o-mini)"]
+        BR["POST /api/v1/analyze/build\nPOST /api/v1/analyze/build/stream\n(gpt-4o)"]
+        HR["GET /api/v1/health"]
         end
 
         GE["Guardrails Engine\napp.guardrails.engine"]
         RAG["RAG Service\napp.core.services.rag_service"]
         VIS["Vision Service\napp.core.services.vision_service"]
+        BAS["Build Analysis Service\napp.core.services.build_analysis_service"]
         VS["Vector Store\nChromaDB · text-embedding-3-small"]
         LLM_MINI["LLM\nOpenAI gpt-4o-mini"]
-        LLM_VISION["LLM\nOpenAI gpt-4o\n(vision)"]
+        LLM_VISION["LLM\nOpenAI gpt-4o-mini\n(vision - general)"]
+        LLM_BUILD["LLM\nOpenAI gpt-4o\n(vision + RAG - build)"]
         CS["Conversation Store\napp.infrastructure.conversation_store"]
     end
 
@@ -50,7 +54,19 @@ graph TB
     VIS -->|"multimodal message"| LLM_VISION
     LLM_VISION -->|"analysis text"| VIS
     VIS -->|"VisionResponse"| VR
-    VR -->|"JSON response"| User
+    VR -->|"JSON / SSE"| User
+
+    BR -->|"image + question"| BAS
+    BAS -->|"Step 1: extract items"| LLM_BUILD
+    LLM_BUILD -->|"item list"| BAS
+    BAS -->|"Step 2: fetch prices"| AODA
+    BAS -->|"Step 3: generate analysis"| LLM_BUILD
+    LLM_BUILD -->|"enriched analysis"| BAS
+    BAS -->|"get/save turns"| CS
+    BAS -->|"BuildAnalysisResponse"| BR
+    BR -->|"JSON / SSE"| User
+
+    HR -->|"health check"| User
 ```
 
 ---
@@ -154,19 +170,18 @@ sequenceDiagram
 
 ---
 
-## 4. Request Sequence — Vision Analysis
+## 4. Request Sequence — Vision Analysis (General)
 
 ```mermaid
 sequenceDiagram
     actor User
-    participant API as FastAPI<br/>/api/v1/analyze
+    participant API as FastAPI<br/>/api/v1/analyze/stream
     participant GE as Guardrails Engine
-    participant VIS as Vision Service
+    participant VIS as Vision Service<br/>gpt-4o-mini
     participant CS as Conversation Store
-    participant LLM as OpenAI gpt-4o
     participant DB as MongoDB
 
-    User->>API: POST /api/v1/analyze (file + question? + session_id?)
+    User->>API: POST /api/v1/analyze/stream (file + question? + session_id?)
     API->>API: validate media type + file size (max 5 MB)
 
     opt question provided
@@ -174,19 +189,76 @@ sequenceDiagram
         GE-->>API: GuardrailsResult(allowed=True)
     end
 
-    API->>VIS: analyze_image(bytes, media_type, question, session_id)
+    API-->>User: 200 OK text/event-stream
+    API-->>User: event: start
+
+    API->>VIS: stream_analyze_image(bytes, media_type, question, session_id)
     VIS->>CS: prepare_session_for_message()
     CS->>DB: upsert ChatSession
 
-    VIS->>VIS: base64 encode image → data URL
-    VIS->>LLM: HumanMessage [system_prompt, image_url (detail=high), question]
-    LLM-->>VIS: analysis text
+    loop token streaming
+        VIS->>VIS: base64 encode image
+        VIS->>VIS: multimodal LLM call (streaming)
+        VIS-->>API: event: token {"content": "..."}
+        API-->>User: event: token {"content": "..."}
+    end
 
     VIS->>CS: save_turn(ConversationTurn, query_type="vision")
     CS->>DB: insert turn
 
-    VIS-->>API: VisionResponse
-    API-->>User: 200 OK JSON
+    VIS-->>API: event: end
+    API-->>User: event: end
+```
+
+---
+
+## 4b. Request Sequence — Build Analysis (Multimodal RAG)
+
+```mermaid
+sequenceDiagram
+    actor User
+    participant API as FastAPI<br/>/api/v1/analyze/build/stream
+    participant BAS as Build Analysis Service<br/>gpt-4o (multimodal RAG)
+    participant CS as Conversation Store
+    participant VS as ChromaDB
+    participant AODA as Albion Online Data API
+    participant DB as MongoDB
+
+    User->>API: POST /api/v1/analyze/build/stream (file + question? + session_id?)
+    API->>API: validate media type + file size (max 5 MB)
+    API-->>User: 200 OK text/event-stream
+    API-->>User: event: start
+
+    API->>BAS: stream_analyze_build(bytes, media_type, question, session_id)
+    BAS->>CS: prepare_session_for_message()
+    CS->>DB: upsert ChatSession
+
+    Note over BAS: Step 1 — Extract items from image
+    BAS->>BAS: encode image + prompt: "List all items in this build"
+    BAS->>BAS: LLM call (multimodal)
+    BAS-->>BAS: Item list: ["T7 Battleaxe", "T6 Knight Armor", ...]
+
+    Note over BAS: Step 2 — Fetch market prices
+    loop each item
+        BAS->>AODA: GET /stats/prices/{item_id}
+        AODA-->>BAS: MarketEntry (prices across cities)
+    end
+
+    BAS->>VS: retriever.invoke("build analysis " + item_names)
+    VS-->>BAS: Wiki context (build guides, cost-efficiency)
+
+    Note over BAS: Step 3 — Generate enriched analysis
+    loop streaming analysis
+        BAS->>BAS: LLM prompt [image + item prices + wiki context]
+        BAS-->>API: event: token {"content": "..."}
+        API-->>User: event: token {"content": "..."}
+    end
+
+    BAS->>CS: save_turn(ConversationTurn, query_type="build_analysis")
+    CS->>DB: insert turn
+
+    BAS-->>API: event: end
+    API-->>User: event: end
 ```
 
 ---
@@ -255,14 +327,17 @@ graph LR
     subgraph API["API Layer"]
         EP["api/v1/query.py\nPOST /query\nPOST /query/stream"]
         SP["api/v1/sessions.py\nCRUD /sessions"]
-        AP["api/v1/analyze.py\nPOST /analyze"]
+        AP["api/v1/analyze.py\nPOST /analyze\nPOST /analyze/stream"]
+        BP["api/v1/analyze.py\nPOST /analyze/build\nPOST /analyze/build/stream"]
+        HP["api/v1/health.py\nGET /health"]
         CLI2["cli/client.py\nCLI Client"]
     end
 
     subgraph Core["Core Layer"]
         SVC["core/services/rag_service.py\nRAG Business Logic"]
-        VSVC["core/services/vision_service.py\nVision Business Logic"]
-        DOM["core/domain/models.py\nQueryRequest · AgentResponse\nVisionResponse · ChatSession\nConversationTurn"]
+        VSVC["core/services/vision_service.py\nVision Business Logic\ngpt-4o-mini"]
+        BASVC["core/services/build_analysis_service.py\nBuild Analysis Logic\ngpt-4o + RAG"]
+        DOM["core/domain/models.py\nQueryRequest · AgentResponse\nVisionResponse · BuildAnalysisResponse\nChatSession · ConversationTurn"]
         CFG["core/config/\nsettings · constants\nkeywords · albion_config"]
     end
 
@@ -278,14 +353,20 @@ graph LR
 
     EP --> ENG
     AP --> ENG
+    BP --> BASVC
     EP --> SVC
     AP --> VSVC
+    HP --> CFG
     SVC --> VS2
     SVC --> ALB
     SVC --> CS2
     VSVC --> CS2
+    BASVC --> CS2
+    BASVC --> VS2
+    BASVC --> ALB
     SVC --> DOM
     VSVC --> DOM
+    BASVC --> DOM
     SP --> CS2
     SP --> DOM
     EP --> DOM
@@ -293,6 +374,7 @@ graph LR
     ENG --> CFG
     SVC --> CFG
     VSVC --> CFG
+    BASVC --> CFG
     VS2 --> CFG
     ALB --> CFG
     ALB --> DOM
