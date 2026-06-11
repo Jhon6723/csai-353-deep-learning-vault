@@ -80,6 +80,8 @@ def stream_query_agent(
     for line in response.iter_lines(decode_unicode=True):
         if line is None:
             continue
+        if isinstance(line, bytes):
+            line = line.decode("utf-8")
 
         if line == "":
             if current_event == "token" and current_data:
