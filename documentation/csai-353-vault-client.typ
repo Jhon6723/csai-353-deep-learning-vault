@@ -190,7 +190,7 @@
       #v(25pt)
       #text(weight: "bold", fill: rgb("#1a1a6e"), size: 36pt)[See It In Action]
       #v(40pt)
-      
+
       #text(size: 22pt)[1. Text: "Best solo PvP build for Roads of Avalon?"]
       #v(12pt)
       #text(size: 22pt)[2. Upload: Screenshot of inventory → General analysis]
@@ -199,7 +199,7 @@
       #v(12pt)
       #text(size: 22pt)[4. Show: Conversation history & settings]
       #v(50pt)
-      
+
       #text(fill: rgb("#2980b9"), size: 18pt)[
         Access: http://localhost:5173
       ]
@@ -271,12 +271,12 @@
     #align(center)[
       #text(size: 28pt, weight: "bold", fill: rgb("#1a1a6e"))[Thank You]
       #v(30pt)
-      
+
       #text(size: 22pt)[Try the AI Advisor today]
       #v(16pt)
       #text(size: 20pt, fill: rgb("#2980b9"))[http://localhost:5173]
       #v(40pt)
-      
+
       #text(size: 18pt, fill: rgb("#555555"))[
         Jhon Rivera \
         jhon.rivera\@jala.university \
