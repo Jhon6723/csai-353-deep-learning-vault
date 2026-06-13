@@ -1,0 +1,11 @@
+Image,Tier,Question,BLIP Answer
+car_1,Simple,What color is the car?,blue
+car_1,Simple,How many wheels does the car have?,4
+beach_1,Simple,What is the weather like?,sunny
+people_street,Simple,How many people are in the image?,4
+people_street,Reasoning,What is the person likely doing?,talking
+beach_1,Reasoning,What season does this look like?,summer
+building_1,Reasoning,What type of building is this?,skyscraper
+building_1,World-Knowledge,What country might this be in?,usa
+forest_1,World-Knowledge,Are there any animals in the forest?,no
+cat_1,Reasoning,Is this cat an indoor or outdoor cat?,indoor
